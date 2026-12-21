@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E1020">
+<title>Afina</title>
+<style>
+  :root {
+    --bg: #0E1020; --panel: #171A2E; --panel2: #20243D; --ink: #E8E9F3; --muted: #A3A7C2;
+    --sol: #F2A541; --re: #5BC0EB; --la: #A99BFF; --mi: #F5DD5C; --ok: #5BC0EB; --warn: #F2A541;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding: max(12px, env(safe-area-inset-top)) 12px 24px; }
+  main { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  h1 { margin: 0; font-size: 22px; }
+  .panel { background: var(--panel); border-radius: 16px; padding: 14px 16px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  label { font-size: 14px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+  select, input[type=number], textarea, button {
+    font: inherit; color: var(--ink); background: var(--panel2); border: 1px solid #343A5E;
+    border-radius: 10px; padding: 8px 10px; min-height: 44px; }
+  textarea { width: 100%; min-height: 70px; font-family: ui-monospace, monospace; font-size: 14px; }
+  button { cursor: pointer; font-weight: 600; }
+  button.primary { background: var(--la); color: #0E1020; border: none; }
+  button.big { font-size: 20px; padding: 12px 22px; }
+  button:disabled { opacity: .5; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .hidden { display: none !important; }
+
+  /* Nota actual */
+  #current { display: flex; align-items: center; gap: 16px; }
+  #curNote { font-size: clamp(56px, 16vw, 96px); font-weight: 800; line-height: 1; min-width: 2.2em; }
+  #curFinger { font-size: clamp(20px, 5vw, 28px); font-weight: 700; }
+  #curDetected { font-size: 16px; color: var(--muted); margin-top: 4px; }
+  #progressTxt { margin-left: auto; text-align: right; color: var(--muted); font-size: 14px; }
+
+  /* Medidor */
+  #meter { position: relative; height: 56px; margin-top: 14px; }
+  #meterTrack { position: absolute; left: 0; right: 0; top: 22px; height: 12px; border-radius: 6px; background: var(--panel2); }
+  #meterZone { position: absolute; top: 22px; height: 12px; background: var(--ok); opacity: .45; }
+  #meterCenter { position: absolute; left: 50%; top: 14px; width: 2px; height: 28px; background: var(--muted); }
+  #needle { position: absolute; top: 4px; width: 8px; height: 48px; margin-left: -4px; border-radius: 4px;
+    background: #fff; left: 50%; transition: left 60ms linear, background 120ms; }
+  .scale { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+  #hint { font-size: clamp(20px, 5.5vw, 28px); font-weight: 700; margin-top: 10px; min-height: 1.3em; }
+  #hold { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; margin-top: 10px; }
+  #holdBar { height: 100%; width: 0; background: var(--ok); }
+  .flash { animation: flash .35s ease-out; }
+  @keyframes flash { from { box-shadow: 0 0 0 4px var(--ok); } to { box-shadow: 0 0 0 0 transparent; } }
+  @media (prefers-reduced-motion: reduce) { .flash { animation: none; } #needle { transition: none; } }
+
+  /* Carriles */
+  #lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .laneHead { text-align: center; font-weight: 800; padding: 6px 0; border-radius: 10px; font-size: 15px; }
+  .chip { height: 46px; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 8px;
+    color: #0E1020; font-weight: 800; }
+  .chip .f { font-size: 22px; } .chip .n { font-size: 14px; font-weight: 600; }
+  .chip.now { outline: 3px solid #fff; box-shadow: 0 0 22px rgba(255,255,255,.25); }
+  .chip.later { opacity: .55; }
+  .empty { height: 46px; }
+
+  /* Resumen */
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #2A2E4A; }
+  th { color: var(--muted); font-weight: 600; }
+
+  input[type=range] { width: 100%; accent-color: var(--la); min-height: 44px; }
+  details summary { cursor: pointer; font-weight: 700; min-height: 32px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="row" style="justify-content: space-between">
+    <h1>Violín · modo afinación</h1>
+    <span class="muted" id="micState">Micro apagado</span>
+  </div>
+
+  <!-- Ajustes -->
+  <section class="panel" id="setup">
+    <div class="row">
+      <label>Pieza
+        <select id="song">
+          <option value="estrellita">Estrellita (La mayor)</option>
+          <option value="escala1">Escala de La mayor · 1 octava</option>
+          <option value="escala2">Escala de La mayor · 2 octavas</option>
+          <option value="aire">Cuerdas al aire</option>
+          <option value="custom">Mis notas…</option>
+        </select>
+      </label>
+      <label>Exigencia
+        <select id="tol">
+          <option value="25">Fácil (±25 cents)</option>
+          <option value="15" selected>Normal (±15)</option>
+          <option value="10">Difícil (±10)</option>
+        </select>
+      </label>
+      <label>La de referencia
+        <select id="ref">
+          <option value="440">440 Hz</option>
+          <option value="441">441 Hz</option>
+          <option value="442">442 Hz</option>
+        </select>
+      </label>
+      <label>Bordón
+        <select id="drone">
+          <option value="">Sin bordón</option>
+          <option value="57">La grave</option>
+          <option value="50">Re grave</option>
+          <option value="55">Sol grave</option>
+        </select>
+      </label>
+    </div>
+    <div id="customBox" class="hidden" style="margin-top: 10px">
+      <label>Notas separadas por espacios (La4, Do#5, Sib4… o A4, C#5, Bb4…)
+        <textarea id="customNotes" spellcheck="false">La4 Si4 Do#5 Re5 Mi5 Re5 Do#5 Si4 La4</textarea>
+      </label>
+    </div>
+    <div class="row" style="margin-top: 12px">
+      <button class="primary big" id="startBtn">▶ Empezar</button>
+      <label style="flex-direction: row; align-items: center; gap: 8px">
+        <input type="checkbox" id="speakerMusic"> Suena música por el altavoz
+      </label>
+    </div>
+    <p class="muted" id="err" style="margin: 8px 0 0"></p>
+  </section>
+
+  <!-- Juego -->
+  <section class="panel hidden" id="game">
+    <div id="current">
+      <div>
+        <div id="curNote">–</div>
+      </div>
+      <div>
+        <div id="curFinger">–</div>
+        <div id="curDetected">&nbsp;</div>
+      </div>
+      <div id="progressTxt">0 / 0</div>
+    </div>
+
+    <div id="meter" aria-hidden="true">
+      <div id="meterTrack"></div><div id="meterZone"></div><div id="meterCenter"></div><div id="needle"></div>
+    </div>
+    <div class="scale"><span>Bajo</span><span>Afinado</span><span>Alto</span></div>
+    <div id="hint" role="status" aria-live="polite">Toca la nota</div>
+    <div id="hold"><div id="holdBar"></div></div>
+
+    <div class="row" style="margin-top: 12px">
+      <button id="refBtn">🔊 Oír la nota</button>
+      <button id="skipBtn">Saltar</button>
+      <button id="restartBtn">Reiniciar</button>
+      <button id="stopBtn">Parar</button>
+    </div>
+  </section>
+
+  <section class="panel hidden" id="lanesPanel">
+    <div id="lanes"></div>
+  </section>
+
+  <!-- Resumen -->
+  <section class="panel hidden" id="summary">
+    <h2 style="margin: 0 0 8px; font-size: 20px">Resumen</h2>
+    <p id="sumHead" style="margin: 0 0 10px"></p>
+    <table>
+      <thead><tr><th>Nota</th><th>Veces</th><th>Tendencia</th><th>Tiempo medio</th></tr></thead>
+      <tbody id="sumBody"></tbody>
+    </table>
+    <div class="row" style="margin-top: 12px"><button class="primary" id="againBtn">Otra vez</button></div>
+  </section>
+
+  <!-- Acompañamiento -->
+  <section class="panel">
+    <details>
+      <summary>🎹 Acompañamiento (más lento sin cambiar el tono)</summary>
+      <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px">
+        <label>Archivo de audio (mp3, m4a, wav…)
+          <input type="file" id="accFile" accept="audio/*">
+        </label>
+        <div class="row">
+          <button id="accBack">⏪ 5 s</button>
+          <button id="accPlay" disabled>▶ Reproducir</button>
+          <button id="accLoopA" disabled>Marcar A</button>
+          <button id="accLoopB" disabled>Marcar B</button>
+          <button id="accLoopClear" disabled>Quitar bucle</button>
+        </div>
+        <label>Posición <span id="accTime" class="muted">0:00 / 0:00</span>
+          <input type="range" id="accSeek" min="0" max="1000" value="0">
+        </label>
+        <label>Velocidad: <b id="accSpeedTxt">100 %</b>
+          <input type="range" id="accSpeed" min="50" max="110" step="5" value="100">
+        </label>
+        <p class="muted" style="margin: 0">El audio solo se usa en este dispositivo; no se sube a ningún sitio. Si suena por altavoz mientras tocas, marca «Suena música por el altavoz» antes de empezar.</p>
+        <audio id="acc" preload="auto"></audio>
+      </div>
+    </details>
+  </section>
+</main>
+
+<script>
+(() => {
+  // ---------- Notas ----------
+  const SONGS = {
+    estrellita: 'La4 La4 Mi5 Mi5 Fa#5 Fa#5 Mi5 Re5 Re5 Do#5 Do#5 Si4 Si4 La4 ' +
+                'Mi5 Mi5 Re5 Re5 Do#5 Do#5 Si4 Mi5 Mi5 Re5 Re5 Do#5 Do#5 Si4 ' +
+                'La4 La4 Mi5 Mi5 Fa#5 Fa#5 Mi5 Re5 Re5 Do#5 Do#5 Si4 Si4 La4',
+    escala1: 'La4 Si4 Do#5 Re5 Mi5 Fa#5 Sol#5 La5 Sol#5 Fa#5 Mi5 Re5 Do#5 Si4 La4',
+    escala2: 'La3 Si3 Do#4 Re4 Mi4 Fa#4 Sol#4 La4 Si4 Do#5 Re5 Mi5 Fa#5 Sol#5 La5 ' +
+             'Sol#5 Fa#5 Mi5 Re5 Do#5 Si4 La4 Sol#4 Fa#4 Mi4 Re4 Do#4 Si3 La3',
+    aire: 'Sol3 Re4 La4 Mi5 Mi5 La4 Re4 Sol3',
+  };
+  const PC = { do: 0, re: 2, mi: 4, fa: 5, sol: 7, la: 9, si: 11, c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
+  const SOLFA = { 0: 'Do', 2: 'Re', 4: 'Mi', 5: 'Fa', 7: 'Sol', 9: 'La', 11: 'Si' };
+  const NAMES12 = ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
+  const STRINGS = [
+    { name: 'Sol', midi: 55, color: 'var(--sol)' },
+    { name: 'Re', midi: 62, color: 'var(--re)' },
+    { name: 'La', midi: 69, color: 'var(--la)' },
+    { name: 'Mi', midi: 76, color: 'var(--mi)' },
+  ];
+  // semitonos sobre la cuerda al aire -> dedo en 1ª posición
+  const FINGER = { 0: 0, 1: 1, 2: 1, 3: 2, 4: 2, 5: 3, 6: 3, 7: 4 };
+
+  function parseNote(tok) {
+    const m = tok.trim().match(/^(do|re|mi|fa|sol|la|si|[a-g])([#♯b♭]?)(\d)$/i);
+    if (!m) return null;
+    const base = PC[m[1].toLowerCase()];
+    const accChar = m[2];
+    const acc = accChar === '#' || accChar === '♯' ? 1 : accChar === 'b' || accChar === '♭' ? -1 : 0;
+    const midi = (parseInt(m[3], 10) + 1) * 12 + base + acc;
+    const name = SOLFA[base] + (acc === 1 ? '♯' : acc === -1 ? '♭' : '');
+    return { midi, name };
+  }
+
+  function fingering(midi) {
+    let best = null;
+    STRINGS.forEach((s, i) => {
+      const d = midi - s.midi;
+      if (d >= 0 && d <= 7 && (!best || d < best.d)) best = { s: i, d };
+    });
+    return best ? { string: best.s, finger: FINGER[best.d] } : null;
+  }
+
+  function buildSong(text) {
+    const notes = [];
+    const bad = [];
+    text.split(/\s+/).filter(Boolean).forEach((tok) => {
+      const n = parseNote(tok);
+      if (!n) { bad.push(tok); return; }
+      notes.push({ ...n, fing: fingering(n.midi) });
+    });
+    return { notes, bad };
+  }
+
+  const midiToFreq = (midi, ref) => ref * Math.pow(2, (midi - 69) / 12);
+  const freqToMidi = (f, ref) => 69 + 12 * Math.log2(f / ref);
+
+  // ---------- Detección de tono (McLeod Pitch Method) ----------
+  function detectPitch(buf, sr, tauMin, tauMax, nsdf) {
+    const N = buf.length;
+    let rms = 0;
+    for (let i = 0; i < N; i++) rms += buf[i] * buf[i];
+    rms = Math.sqrt(rms / N);
+    if (rms < 0.006) return { freq: 0, clarity: 0, rms };
+
+    const len = tauMax + 2;
+    for (let tau = 0; tau < len; tau++) {
+      let acf = 0, m = 0;
+      for (let j = 0, end = N - tau; j < end; j++) {
+        const a = buf[j], b = buf[j + tau];
+        acf += a * b; m += a * a + b * b;
+      }
+      nsdf[tau] = m > 0 ? (2 * acf) / m : 0;
+    }
+
+    let tau = 1;
+    while (tau < len && nsdf[tau] > 0) tau++;
+    const peaks = [];
+    while (tau < len - 1) {
+      if (nsdf[tau] > 0) {
+        let best = tau;
+        while (tau < len - 1 && nsdf[tau] > 0) { if (nsdf[tau] > nsdf[best]) best = tau; tau++; }
+        peaks.push(best);
+      } else tau++;
+    }
+    if (!peaks.length) return { freq: 0, clarity: 0, rms };
+
+    let maxVal = 0;
+    for (const p of peaks) if (nsdf[p] > maxVal) maxVal = nsdf[p];
+    const thr = 0.9 * maxVal;
+    let t = -1;
+    for (const p of peaks) if (p >= tauMin && nsdf[p] >= thr) { t = p; break; }
+    if (t < 1) return { freq: 0, clarity: 0, rms };
+
+    const a = nsdf[t - 1], b = nsdf[t], c = nsdf[t + 1];
+    const den = a - 2 * b + c;
+    const shift = den !== 0 ? (a - c) / (2 * den) : 0;
+    const clarity = b - ((a - c) * shift) / 4;
+    return { freq: sr / (t + shift), clarity, rms };
+  }
+
+  // ---------- Estado ----------
+  const $ = (id) => document.getElementById(id);
+  const HOLD_MS = 400;
+  let ctx = null, analyser = null, stream = null, buf = null, nsdf = null;
+  let tauMin = 0, tauMax = 0, rafId = 0, lastFrame = 0;
+  let droneNodes = null;
+  let song = [], idx = 0, ref = 440, tol = 15;
+  let inTuneSince = null, needReattack = false, reattackPeak = 0, quietSince = null;
+  let ignoreUntil = 0, noteStart = 0, history = [], stats = [];
+  let wakeLock = null;
+
+  // ---------- Ajustes guardados ----------
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('violin.' + k); return v === null ? d : v; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem('violin.' + k, v); } catch {} },
+  };
+  ['song', 'tol', 'ref', 'drone'].forEach((k) => { const v = store.get(k, null); if (v !== null) $(k).value = v; });
+  $('customNotes').value = store.get('custom', $('customNotes').value);
+  $('speakerMusic').checked = store.get('speaker', '0') === '1';
+  const toggleCustom = () => $('customBox').classList.toggle('hidden', $('song').value !== 'custom');
+  toggleCustom();
+  $('song').addEventListener('change', () => { toggleCustom(); store.set('song', $('song').value); });
+  ['tol', 'ref', 'drone'].forEach((k) => $(k).addEventListener('change', () => store.set(k, $(k).value)));
+  $('customNotes').addEventListener('input', () => store.set('custom', $('customNotes').value));
+  $('speakerMusic').addEventListener('change', () => store.set('speaker', $('speakerMusic').checked ? '1' : '0'));
+
+  // ---------- Audio ----------
+  async function startMic() {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Este navegador no permite usar el micrófono (¿la página está en HTTPS?).');
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    await ctx.resume();
+    const echo = $('speakerMusic').checked || !!$('drone').value;
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: echo, noiseSuppression: false, autoGainControl: false },
+    });
+    const src = ctx.createMediaStreamSource(stream);
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    src.connect(analyser);
+    buf = new Float32Array(analyser.fftSize);
+    tauMin = Math.floor(ctx.sampleRate / 1500);
+    tauMax = Math.ceil(ctx.sampleRate / 170);
+    nsdf = new Float32Array(tauMax + 2);
+    $('micState').textContent = 'Micro encendido';
+  }
+
+  function stopMic() {
+    cancelAnimationFrame(rafId);
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = null;
+    stopDrone();
+    $('micState').textContent = 'Micro apagado';
+    try { wakeLock?.release(); } catch {}
+    wakeLock = null;
+  }
+
+  function startDrone(midi) {
+    stopDrone();
+    if (!midi) return;
+    const f = midiToFreq(midi, ref);
+    const out = ctx.createGain();
+    out.gain.value = 0;
+    out.gain.linearRampToValueAtTime(0.06, ctx.currentTime + 0.8);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 900;
+    const o1 = ctx.createOscillator(); o1.type = 'sawtooth'; o1.frequency.value = f;
+    const o2 = ctx.createOscillator(); o2.type = 'sawtooth'; o2.frequency.value = f * 1.5;
+    const g2 = ctx.createGain(); g2.gain.value = 0.5;
+    o1.connect(lp); o2.connect(g2).connect(lp); lp.connect(out).connect(ctx.destination);
+    o1.start(); o2.start();
+    droneNodes = { out, oscs: [o1, o2] };
+  }
+  function stopDrone() {
+    if (!droneNodes) return;
+    droneNodes.oscs.forEach((o) => { try { o.stop(); } catch {} });
+    droneNodes.out.disconnect();
+    droneNodes = null;
+  }
+
+  function playRef() {
+    const n = song[idx];
+    if (!n || !ctx) return;
+    const f = midiToFreq(n.midi, ref);
+    const g = ctx.createGain();
+    const t0 = ctx.currentTime;
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(0.25, t0 + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + 1.2);
+    const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f;
+    o.connect(g).connect(ctx.destination);
+    o.start(t0); o.stop(t0 + 1.25);
+    ignoreUntil = performance.now() + 1400;
+    inTuneSince = null;
+  }
+
+  // ---------- Juego ----------
+  async function start() {
+    $('err').textContent = '';
+    const text = $('song').value === 'custom' ? $('customNotes').value : SONGS[$('song').value];
+    const { notes, bad } = buildSong(text);
+    if (bad.length) { $('err').textContent = 'No entiendo estas notas: ' + bad.join(', '); return; }
+    if (!notes.length) { $('err').textContent = 'No hay notas.'; return; }
+    song = notes;
+    ref = parseFloat($('ref').value);
+    tol = parseFloat($('tol').value);
+    try {
+      if (!stream) await startMic();
+    } catch (e) {
+      $('err').textContent = 'No se pudo abrir el micrófono: ' + (e.message || e.name);
+      return;
+    }
+    startDrone(parseInt($('drone').value, 10) || 0);
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+    reset();
+    $('setup').classList.add('hidden');
+    $('summary').classList.add('hidden');
+    $('game').classList.remove('hidden');
+    $('lanesPanel').classList.remove('hidden');
+    loop();
+  }
+
+  function reset() {
+    idx = 0; stats = []; history = [];
+    inTuneSince = null; needReattack = false;
+    noteStart = performance.now();
+    song.forEach((n) => { n.readings = []; n.time = 0; });
+    renderNote(); renderLanes();
+  }
+
+  function stop() {
+    stopMic();
+    $('game').classList.add('hidden');
+    $('lanesPanel').classList.add('hidden');
+    $('setup').classList.remove('hidden');
+  }
+
+  function advance(skipped) {
+    const n = song[idx];
+    n.time = performance.now() - noteStart;
+    n.skipped = !!skipped;
+    const prev = n;
+    idx++;
+    inTuneSince = null;
+    history = [];
+    noteStart = performance.now();
+    $('game').classList.remove('flash'); void $('game').offsetWidth; $('game').classList.add('flash');
+    if (idx >= song.length) { finish(); return; }
+    needReattack = song[idx].midi === prev.midi;
+    reattackPeak = 0; quietSince = null;
+    renderNote(); renderLanes();
+  }
+
+  function finish() {
+    stopMic();
+    $('game').classList.add('hidden');
+    $('lanesPanel').classList.add('hidden');
+    const byName = new Map();
+    let quick = 0;
+    song.forEach((n) => {
+      if (!n.skipped && n.time < 2500) quick++;
+      const key = n.name + (n.fing ? ' · ' + (n.fing.finger === 0 ? 'al aire ' + STRINGS[n.fing.string].name : 'dedo ' + n.fing.finger + ' en ' + STRINGS[n.fing.string].name) : '');
+      const e = byName.get(key) || { key, count: 0, cents: [], time: 0 };
+      e.count++; e.time += n.time; e.cents.push(...n.readings);
+      byName.set(key, e);
+    });
+    const rows = [...byName.values()].map((e) => {
+      const mean = e.cents.length ? e.cents.reduce((a, b) => a + b, 0) / e.cents.length : 0;
+      return { ...e, mean, avgTime: e.time / e.count };
+    }).sort((a, b) => Math.abs(b.mean) - Math.abs(a.mean));
+    $('sumHead').textContent = `${quick} de ${song.length} notas afinadas en menos de 2,5 s. Arriba, las que más se desvían.`;
+    $('sumBody').innerHTML = '';
+    rows.forEach((r) => {
+      const tr = document.createElement('tr');
+      const trend = Math.abs(r.mean) < 5 ? 'bien' : r.mean < 0 ? `sale baja (${Math.round(r.mean)})` : `sale alta (+${Math.round(r.mean)})`;
+      [r.key, r.count, trend, (r.avgTime / 1000).toFixed(1) + ' s'].forEach((v) => {
+        const td = document.createElement('td'); td.textContent = v; tr.appendChild(td);
+      });
+      $('sumBody').appendChild(tr);
+    });
+    $('summary').classList.remove('hidden');
+  }
+
+  function fingerText(n) {
+    if (!n.fing) return 'fuera de 1ª posición';
+    const s = STRINGS[n.fing.string].name;
+    return n.fing.finger === 0 ? `Cuerda ${s} al aire` : `Dedo ${n.fing.finger} en ${s}`;
+  }
+
+  function renderNote() {
+    const n = song[idx];
+    $('curNote').textContent = n.name;
+    $('curNote').style.color = n.fing ? STRINGS[n.fing.string].color : 'var(--ink)';
+    $('curFinger').textContent = fingerText(n);
+    $('progressTxt').textContent = `${idx + 1} / ${song.length}`;
+    $('meterZone').style.left = (50 - tol) + '%';
+    $('meterZone').style.width = (2 * tol) + '%';
+    setHint(needReattack ? 'Otra vez la misma: nueva arcada' : 'Toca la nota', null);
+  }
+
+  function renderLanes() {
+    const lanes = $('lanes');
+    lanes.innerHTML = '';
+    const upcoming = song.slice(idx, idx + 6).reverse();
+    upcoming.forEach((n, k) => {
+      const isNow = k === upcoming.length - 1;
+      for (let s = 0; s < 4; s++) {
+        const cell = document.createElement('div');
+        if (n.fing && n.fing.string === s) {
+          cell.className = 'chip' + (isNow ? ' now' : ' later');
+          cell.style.background = STRINGS[s].color;
+          cell.innerHTML = `<span class="f">${n.fing.finger}</span><span class="n">${n.name}</span>`;
+        } else cell.className = 'empty';
+        lanes.appendChild(cell);
+      }
+    });
+    STRINGS.forEach((s) => {
+      const h = document.createElement('div');
+      h.className = 'laneHead';
+      h.style.background = s.color; h.style.color = '#0E1020';
+      h.textContent = s.name.toUpperCase();
+      lanes.appendChild(h);
+    });
+  }
+
+  function setHint(text, color) {
+    $('hint').textContent = text;
+    $('hint').style.color = color || 'var(--ink)';
+  }
+
+  function median(arr) {
+    const s = [...arr].sort((a, b) => a - b);
+    return s[Math.floor(s.length / 2)];
+  }
+
+  function loop(ts) {
+    rafId = requestAnimationFrame(loop);
+    if (!analyser || idx >= song.length) return;
+    const now = performance.now();
+    if (now - lastFrame < 30) return;
+    lastFrame = now;
+
+    analyser.getFloatTimeDomainData(buf);
+    const r = detectPitch(buf, ctx.sampleRate, tauMin, tauMax, nsdf);
+    const target = song[idx];
+
+    if (now < ignoreUntil) return;
+
+    // Nota repetida: espera a que se corte el sonido o baje la intensidad (nueva arcada)
+    if (needReattack) {
+      reattackPeak = Math.max(reattackPeak, r.rms);
+      const quiet = r.clarity < 0.7 || r.rms < reattackPeak * 0.4;
+      if (quiet) { quietSince ??= now; if (now - quietSince > 40) { needReattack = false; setHint('Toca la nota', null); } }
+      else quietSince = null;
+      return;
+    }
+
+    if (r.clarity < 0.85 || !r.freq) {
+      inTuneSince = null; history = [];
+      $('holdBar').style.width = '0';
+      $('curDetected').innerHTML = '&nbsp;';
+      return;
+    }
+
+    history.push(r.freq);
+    if (history.length > 5) history.shift();
+    const f = median(history);
+    const cents = 1200 * Math.log2(f / midiToFreq(target.midi, ref));
+    const detMidi = Math.round(freqToMidi(f, ref));
+    $('curDetected').textContent = `Oigo ${NAMES12[((detMidi % 12) + 12) % 12]} · ${f.toFixed(1)} Hz`;
+
+    if (Math.abs(cents) > 100) {
+      inTuneSince = null;
+      $('holdBar').style.width = '0';
+      $('needle').style.left = (cents > 0 ? 100 : 0) + '%';
+      $('needle').style.background = 'var(--warn)';
+      setHint(`Esa no es: suena ${NAMES12[((detMidi % 12) + 12) % 12]}`, 'var(--warn)');
+      return;
+    }
+
+    target.readings.push(cents);
+    const c = Math.max(-50, Math.min(50, cents));
+    $('needle').style.left = (50 + c) + '%';
+
+    if (Math.abs(cents) <= tol) {
+      inTuneSince ??= now;
+      const p = Math.min(1, (now - inTuneSince) / HOLD_MS);
+      $('holdBar').style.width = (p * 100) + '%';
+      $('needle').style.background = 'var(--ok)';
+      setHint('¡Afinado! Mantén…', 'var(--ok)');
+      if (p >= 1) advance(false);
+    } else {
+      inTuneSince = null;
+      $('holdBar').style.width = '0';
+      $('needle').style.background = '#fff';
+      const open = target.fing && target.fing.finger === 0;
+      if (open) setHint(cents > 0 ? 'Alta: la cuerda está desafinada, revísala' : 'Baja: la cuerda está desafinada, revísala', 'var(--warn)');
+      else setHint(cents > 0 ? `Alta ↑ · mueve el dedo hacia la voluta` : `Baja ↓ · mueve el dedo hacia el puente`, null);
+    }
+  }
+
+  $('startBtn').addEventListener('click', start);
+  $('stopBtn').addEventListener('click', stop);
+  $('skipBtn').addEventListener('click', () => advance(true));
+  $('restartBtn').addEventListener('click', reset);
+  $('refBtn').addEventListener('click', playRef);
+  $('againBtn').addEventListener('click', () => { $('summary').classList.add('hidden'); $('setup').classList.remove('hidden'); });
+
+  // ---------- Acompañamiento ----------
+  const acc = $('acc');
+  let loopA = null, loopB = null;
+  const fmt = (s) => { if (!isFinite(s)) return '0:00'; const m = Math.floor(s / 60); return m + ':' + String(Math.floor(s % 60)).padStart(2, '0'); };
+  const setPreserve = () => { acc.preservesPitch = true; acc.mozPreservesPitch = true; acc.webkitPreservesPitch = true; };
+
+  $('accFile').addEventListener('change', () => {
+    const file = $('accFile').files[0];
+    if (!file) return;
+    if (acc.src) URL.revokeObjectURL(acc.src);
+    acc.src = URL.createObjectURL(file);
+    setPreserve();
+    acc.playbackRate = $('accSpeed').value / 100;
+    loopA = loopB = null;
+    ['accPlay', 'accLoopA', 'accLoopB', 'accLoopClear'].forEach((id) => ($(id).disabled = false));
+    $('accLoopA').textContent = 'Marcar A'; $('accLoopB').textContent = 'Marcar B';
+  });
+  $('accPlay').addEventListener('click', async () => {
+    if (acc.paused) { setPreserve(); await acc.play(); } else acc.pause();
+  });
+  acc.addEventListener('play', () => ($('accPlay').textContent = '⏸ Pausa'));
+  acc.addEventListener('pause', () => ($('accPlay').textContent = '▶ Reproducir'));
+  acc.addEventListener('timeupdate', () => {
+    if (loopA !== null && loopB !== null && acc.currentTime >= loopB) acc.currentTime = loopA;
+    $('accTime').textContent = `${fmt(acc.currentTime)} / ${fmt(acc.duration)}`;
+    if (acc.duration) $('accSeek').value = Math.round((acc.currentTime / acc.duration) * 1000);
+  });
+  $('accSeek').addEventListener('input', () => { if (acc.duration) acc.currentTime = ($('accSeek').value / 1000) * acc.duration; });
+  $('accSpeed').addEventListener('input', () => {
+    const v = $('accSpeed').value;
+    $('accSpeedTxt').textContent = v + ' %';
+    setPreserve();
+    acc.playbackRate = v / 100;
+  });
+  $('accBack').addEventListener('click', () => (acc.currentTime = Math.max(0, acc.currentTime - 5)));
+  $('accLoopA').addEventListener('click', () => { loopA = acc.currentTime; $('accLoopA').textContent = 'A ' + fmt(loopA); });
+  $('accLoopB').addEventListener('click', () => {
+    if (loopA === null || acc.currentTime <= loopA) return;
+    loopB = acc.currentTime; $('accLoopB').textContent = 'B ' + fmt(loopB); acc.currentTime = loopA;
+  });
+  $('accLoopClear').addEventListener('click', () => {
+    loopA = loopB = null; $('accLoopA').textContent = 'Marcar A'; $('accLoopB').textContent = 'Marcar B';
+  });
+
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible' && stream && !wakeLock) {
+      try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+    }
+  });
+})();
+</script>
+</body>
+</html>
