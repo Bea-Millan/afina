@@ -2,6 +2,8 @@
 
 Entrenador de afinación para violín (Android). La app es una web (`www/index.html`, sin librerías) empaquetada con Capacitor.
 
+Al abrirla, lo primero es afinar las cuatro cuerdas al aire (La, Re, Sol, Mi); después se elige la pieza.
+
 ## Compilar
 
 Cada push a `main` compila el APK en GitHub Actions y lo publica en **Releases** como `Afina.apk`.

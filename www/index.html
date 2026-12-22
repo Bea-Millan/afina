@@ -38,19 +38,26 @@
   #progressTxt { margin-left: auto; text-align: right; color: var(--muted); font-size: 14px; }
 
   /* Medidor */
-  #meter { position: relative; height: 56px; margin-top: 14px; }
-  #meterTrack { position: absolute; left: 0; right: 0; top: 22px; height: 12px; border-radius: 6px; background: var(--panel2); }
-  #meterZone { position: absolute; top: 22px; height: 12px; background: var(--ok); opacity: .45; }
-  #meterCenter { position: absolute; left: 50%; top: 14px; width: 2px; height: 28px; background: var(--muted); }
-  #needle { position: absolute; top: 4px; width: 8px; height: 48px; margin-left: -4px; border-radius: 4px;
+  #meter, #tMeter { position: relative; height: 56px; margin-top: 14px; }
+  #meterTrack, #tTrack { position: absolute; left: 0; right: 0; top: 22px; height: 12px; border-radius: 6px; background: var(--panel2); }
+  #meterZone, #tZone { position: absolute; top: 22px; height: 12px; background: var(--ok); opacity: .45; }
+  #meterCenter, #tCenter { position: absolute; left: 50%; top: 14px; width: 2px; height: 28px; background: var(--muted); }
+  #needle, #tNeedle { position: absolute; top: 4px; width: 8px; height: 48px; margin-left: -4px; border-radius: 4px;
     background: #fff; left: 50%; transition: left 60ms linear, background 120ms; }
   .scale { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
-  #hint { font-size: clamp(20px, 5.5vw, 28px); font-weight: 700; margin-top: 10px; min-height: 1.3em; }
-  #hold { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; margin-top: 10px; }
-  #holdBar { height: 100%; width: 0; background: var(--ok); }
+  #hint, #tHint { font-size: clamp(20px, 5.5vw, 28px); font-weight: 700; margin-top: 10px; min-height: 1.3em; }
+  #hold, #tHold { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; margin-top: 10px; }
+  #holdBar, #tHoldBar { height: 100%; width: 0; background: var(--ok); }
   .flash { animation: flash .35s ease-out; }
   @keyframes flash { from { box-shadow: 0 0 0 4px var(--ok); } to { box-shadow: 0 0 0 0 transparent; } }
-  @media (prefers-reduced-motion: reduce) { .flash { animation: none; } #needle { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .flash { animation: none; } #needle, #tNeedle { transition: none; } }
+
+  /* Afinador de cuerdas */
+  #tStrings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  #tStrings button { color: #0E1020; border: none; font-size: 20px; font-weight: 800; min-height: 64px; padding: 6px 2px; opacity: .55; }
+  #tStrings button.now { opacity: 1; outline: 3px solid #fff; }
+  #tStrings button.done { opacity: 1; }
+  #tHint { min-height: 2.6em; }
 
   /* Carriles */
   #lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
@@ -74,12 +81,41 @@
 <body>
 <main>
   <div class="row" style="justify-content: space-between">
-    <h1>Violín · modo afinación</h1>
+    <h1>Afina</h1>
     <span class="muted" id="micState">Micro apagado</span>
   </div>
 
+  <!-- Afinar las cuerdas: lo primero al abrir -->
+  <section class="panel" id="tuner">
+    <h2 id="tTitle" style="margin: 0 0 12px; font-size: 20px">Primero, afinamos el violín</h2>
+    <div id="tStrings"></div>
+    <div id="tLive" class="hidden">
+      <div id="tMeter" aria-hidden="true">
+        <div id="tTrack"></div><div id="tZone"></div><div id="tCenter"></div><div id="tNeedle"></div>
+      </div>
+      <div class="scale"><span>Hay que subirla</span><span>Afinada</span><span>Hay que bajarla</span></div>
+    </div>
+    <div id="tHint" role="status" aria-live="polite">Pulsa «Empezar a afinar» y toca las cuerdas al aire, de una en una.</div>
+    <div id="tHold" class="hidden"><div id="tHoldBar"></div></div>
+    <div class="row" style="margin-top: 12px">
+      <button class="primary big" id="tStartBtn">Empezar a afinar</button>
+      <button id="tRefBtn" class="hidden">🔊 Oír la cuerda</button>
+      <button id="tDoneBtn">Ya está afinado, a tocar</button>
+    </div>
+    <div class="row" style="margin-top: 12px">
+      <label>La de referencia
+        <select id="ref">
+          <option value="440">440 Hz</option>
+          <option value="441">441 Hz</option>
+          <option value="442">442 Hz</option>
+        </select>
+      </label>
+    </div>
+    <p class="muted" id="tErr" style="margin: 8px 0 0"></p>
+  </section>
+
   <!-- Ajustes -->
-  <section class="panel" id="setup">
+  <section class="panel hidden" id="setup">
     <div class="row">
       <label>Pieza
         <select id="song">
@@ -95,13 +131,6 @@
           <option value="25">Fácil (±25 cents)</option>
           <option value="15" selected>Normal (±15)</option>
           <option value="10">Difícil (±10)</option>
-        </select>
-      </label>
-      <label>La de referencia
-        <select id="ref">
-          <option value="440">440 Hz</option>
-          <option value="441">441 Hz</option>
-          <option value="442">442 Hz</option>
         </select>
       </label>
       <label>Bordón
@@ -120,6 +149,7 @@
     </div>
     <div class="row" style="margin-top: 12px">
       <button class="primary big" id="startBtn">▶ Empezar</button>
+      <button id="tuneBtn">🎻 Afinar las cuerdas</button>
       <label style="flex-direction: row; align-items: center; gap: 8px">
         <input type="checkbox" id="speakerMusic"> Suena música por el altavoz
       </label>
@@ -171,7 +201,7 @@
   </section>
 
   <!-- Acompañamiento -->
-  <section class="panel">
+  <section class="panel hidden" id="accPanel">
     <details>
       <summary>🎹 Acompañamiento (más lento sin cambiar el tono)</summary>
       <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px">
@@ -304,7 +334,7 @@
   const $ = (id) => document.getElementById(id);
   const HOLD_MS = 400;
   let ctx = null, analyser = null, stream = null, buf = null, nsdf = null;
-  let tauMin = 0, tauMax = 0, rafId = 0, lastFrame = 0;
+  let tauMin = 0, tauMax = 0, tuneTauMax = 0, rafId = 0, lastFrame = 0;
   let droneNodes = null;
   let song = [], idx = 0, ref = 440, tol = 15;
   let inTuneSince = null, needReattack = false, reattackPeak = 0, quietSince = null;
@@ -327,11 +357,10 @@
   $('speakerMusic').addEventListener('change', () => store.set('speaker', $('speakerMusic').checked ? '1' : '0'));
 
   // ---------- Audio ----------
-  async function startMic() {
+  async function startMic(echo) {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('Este navegador no permite usar el micrófono (¿la página está en HTTPS?).');
     ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
     await ctx.resume();
-    const echo = $('speakerMusic').checked || !!$('drone').value;
     stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: echo, noiseSuppression: false, autoGainControl: false },
     });
@@ -342,7 +371,8 @@
     buf = new Float32Array(analyser.fftSize);
     tauMin = Math.floor(ctx.sampleRate / 1500);
     tauMax = Math.ceil(ctx.sampleRate / 170);
-    nsdf = new Float32Array(tauMax + 2);
+    tuneTauMax = Math.ceil(ctx.sampleRate / 130); // por si la cuerda Sol está muy floja
+    nsdf = new Float32Array(tuneTauMax + 2);
     $('micState').textContent = 'Micro encendido';
   }
 
@@ -379,20 +409,178 @@
     droneNodes = null;
   }
 
-  function playRef() {
-    const n = song[idx];
-    if (!n || !ctx) return;
-    const f = midiToFreq(n.midi, ref);
+  function playTone(midi, secs) {
+    const f = midiToFreq(midi, ref);
     const g = ctx.createGain();
     const t0 = ctx.currentTime;
     g.gain.setValueAtTime(0, t0);
     g.gain.linearRampToValueAtTime(0.25, t0 + 0.05);
-    g.gain.exponentialRampToValueAtTime(0.001, t0 + 1.2);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + secs);
     const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f;
     o.connect(g).connect(ctx.destination);
-    o.start(t0); o.stop(t0 + 1.25);
-    ignoreUntil = performance.now() + 1400;
+    o.start(t0); o.stop(t0 + secs + 0.05);
+    ignoreUntil = performance.now() + secs * 1000 + 200;
     inTuneSince = null;
+  }
+
+  function playRef() {
+    if (song[idx] && ctx) playTone(song[idx].midi, 1.2);
+  }
+
+  // ---------- Afinar las cuerdas ----------
+  const TUNE_ORDER = [2, 1, 0, 3]; // La, Re, Sol, Mi
+  const TUNE_TOL = 7, TUNE_HOLD_MS = 600;
+  let tuneIdx = 2, tuned = [false, false, false, false];
+
+  STRINGS.forEach((s, i) => {
+    const b = document.createElement('button');
+    b.style.background = s.color;
+    b.addEventListener('click', () => { if (stream) selectString(i); });
+    $('tStrings').appendChild(b);
+  });
+  $('tZone').style.left = (50 - TUNE_TOL) + '%';
+  $('tZone').style.width = (2 * TUNE_TOL) + '%';
+
+  function renderStrings() {
+    [...$('tStrings').children].forEach((b, i) => {
+      b.textContent = STRINGS[i].name + (tuned[i] ? ' ✓' : '');
+      b.className = (tuned[i] ? 'done' : '') + (stream && i === tuneIdx ? ' now' : '');
+      b.setAttribute('aria-label', `Cuerda ${STRINGS[i].name}${tuned[i] ? ', afinada' : ''}`);
+    });
+  }
+
+  function tuneHint(text, color) {
+    if ($('tHint').textContent !== text) $('tHint').textContent = text;
+    $('tHint').style.color = color || 'var(--ink)';
+  }
+
+  function clearTuneMeter() {
+    inTuneSince = null; history = [];
+    $('tHoldBar').style.width = '0';
+    $('tNeedle').style.left = '50%';
+    $('tNeedle').style.background = 'var(--muted)';
+  }
+
+  function selectString(i) {
+    tuneIdx = i;
+    tuned[i] = false;
+    clearTuneMeter();
+    renderStrings();
+    tuneHint(`Toca la cuerda ${STRINGS[i].name} al aire`);
+  }
+
+  function tuneLive(on) {
+    ['tLive', 'tHold', 'tRefBtn'].forEach((id) => $(id).classList.toggle('hidden', !on));
+    $('tStartBtn').classList.toggle('hidden', on);
+  }
+
+  // El botón destacado es el paso que toca: afinar o, al acabar, tocar.
+  function tuneAllDone(done) {
+    $('tStartBtn').className = done ? '' : 'primary big';
+    $('tDoneBtn').className = done ? 'primary big' : '';
+    $('tStartBtn').textContent = done ? 'Repasar las cuerdas' : 'Empezar a afinar';
+    $('tDoneBtn').textContent = done ? '▶ ¡A tocar!' : 'Ya está afinado, a tocar';
+    $('tTitle').textContent = done ? '¡Violín afinado!' : 'Primero, afinamos el violín';
+  }
+
+  function showTuner() {
+    acc.pause();
+    tuned = [false, false, false, false];
+    tuneLive(false);
+    tuneAllDone(false);
+    tuneHint('Pulsa «Empezar a afinar» y toca las cuerdas al aire, de una en una.');
+    renderStrings();
+    ['setup', 'accPanel', 'summary'].forEach((id) => $(id).classList.add('hidden'));
+    $('tuner').classList.remove('hidden');
+  }
+
+  function leaveTuner() {
+    stopMic();
+    $('tuner').classList.add('hidden');
+    ['setup', 'accPanel'].forEach((id) => $(id).classList.remove('hidden'));
+  }
+
+  async function startTuning() {
+    $('tErr').textContent = '';
+    ref = parseFloat($('ref').value);
+    $('tStartBtn').disabled = $('tDoneBtn').disabled = true;
+    try {
+      await startMic(false);
+    } catch (e) {
+      $('tErr').textContent = 'No se pudo abrir el micrófono: ' + (e.message || e.name);
+      return;
+    } finally {
+      $('tStartBtn').disabled = $('tDoneBtn').disabled = false;
+    }
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+    tuned = [false, false, false, false];
+    tuneAllDone(false);
+    ignoreUntil = 0;
+    tuneLive(true);
+    selectString(TUNE_ORDER[0]);
+    tuneLoop();
+  }
+
+  function stringDone() {
+    tuned[tuneIdx] = true;
+    $('tuner').classList.remove('flash'); void $('tuner').offsetWidth; $('tuner').classList.add('flash');
+    const next = TUNE_ORDER.find((i) => !tuned[i]);
+    if (next !== undefined) {
+      const prev = STRINGS[tuneIdx].name;
+      selectString(next);
+      tuneHint(`¡${prev} afinada! Ahora toca la cuerda ${STRINGS[next].name}`, 'var(--ok)');
+      return;
+    }
+    stopMic();
+    renderStrings();
+    tuneLive(false);
+    tuneAllDone(true);
+    tuneHint('Las cuatro cuerdas están listas. Si has girado mucho alguna, repásalas otra vez.', 'var(--ok)');
+  }
+
+  function tuneLoop() {
+    rafId = requestAnimationFrame(tuneLoop);
+    const now = performance.now();
+    if (now - lastFrame < 30 || now < ignoreUntil) return;
+    lastFrame = now;
+
+    analyser.getFloatTimeDomainData(buf);
+    const r = detectPitch(buf, ctx.sampleRate, tauMin, tuneTauMax, nsdf);
+    if (r.clarity < 0.9 || !r.freq) { clearTuneMeter(); return; }
+    history.push(r.freq);
+    if (history.length > 7) history.shift();
+    if (history.length < 4) return;
+
+    const name = STRINGS[tuneIdx].name;
+    const midi = freqToMidi(median(history), ref);
+    const cents = (midi - STRINGS[tuneIdx].midi) * 100;
+    const away = Math.abs(cents);
+    $('tNeedle').style.left = (50 + Math.max(-50, Math.min(50, cents))) + '%';
+
+    if (away <= TUNE_TOL) {
+      inTuneSince ??= now;
+      const p = Math.min(1, (now - inTuneSince) / TUNE_HOLD_MS);
+      $('tHoldBar').style.width = (p * 100) + '%';
+      $('tNeedle').style.background = 'var(--ok)';
+      tuneHint('¡Ahí está! Sigue tocando…', 'var(--ok)');
+      if (p >= 1) stringDone();
+      return;
+    }
+    inTuneSince = null;
+    $('tHoldBar').style.width = '0';
+    $('tNeedle').style.background = away > 50 ? 'var(--warn)' : '#fff';
+
+    // Lejos de la cuerda pedida no se dice que apriete: podría ser otra cuerda y romperse.
+    if (away > 300) {
+      const other = STRINGS.find((s) => Math.abs(midi - s.midi) < 2);
+      // La cuerda recién afinada sigue sonando: no es un error.
+      if (other && tuned[STRINGS.indexOf(other)]) tuneHint(`¡${other.name} afinada! Ahora toca la cuerda ${name}`, 'var(--ok)');
+      else tuneHint(other ? `Esa parece la cuerda ${other.name}. Toca la cuerda ${name}` : `Suena muy lejos. ¿Es la cuerda ${name}? Pide ayuda a un mayor`, 'var(--warn)');
+    } else if (away > 100) {
+      tuneHint(`Hay que ${cents < 0 ? 'subirla' : 'bajarla'} mucho: pide a un mayor que gire la clavija despacio`, 'var(--warn)');
+    } else {
+      tuneHint(cents < 0 ? 'Súbela: gira el tornillito a la derecha ↻, poco a poco' : 'Bájala: gira el tornillito a la izquierda ↺, poco a poco');
+    }
   }
 
   // ---------- Juego ----------
@@ -406,7 +594,7 @@
     ref = parseFloat($('ref').value);
     tol = parseFloat($('tol').value);
     try {
-      if (!stream) await startMic();
+      if (!stream) await startMic($('speakerMusic').checked || !!$('drone').value);
     } catch (e) {
       $('err').textContent = 'No se pudo abrir el micrófono: ' + (e.message || e.name);
       return;
@@ -600,6 +788,12 @@
     }
   }
 
+  $('tStartBtn').addEventListener('click', startTuning);
+  $('tDoneBtn').addEventListener('click', leaveTuner);
+  $('tRefBtn').addEventListener('click', () => { clearTuneMeter(); playTone(STRINGS[tuneIdx].midi, 2); });
+  $('ref').addEventListener('change', () => { ref = parseFloat($('ref').value); tuned = [false, false, false, false]; if (stream) selectString(TUNE_ORDER[0]); else showTuner(); });
+  $('tuneBtn').addEventListener('click', showTuner);
+  renderStrings();
   $('startBtn').addEventListener('click', start);
   $('stopBtn').addEventListener('click', stop);
   $('skipBtn').addEventListener('click', () => advance(true));
