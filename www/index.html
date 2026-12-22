@@ -330,14 +330,74 @@
     return { freq: sr / (t + shift), clarity, rms };
   }
 
+  // ---------- Detección de cambios de arco ----------
+  // Al cambiar de arco el volumen casi no baja (la cuerda y la sala siguen sonando),
+  // pero los agudos caen de golpe unos 50 ms. Se busca esa caída y su recuperación
+  // en dos señales: el sonido completo y solo los agudos.
+  const DIP_DB = 6, RISE_DB = 5;
+  const HOPS_REF = 60, HOPS_END = 60, HOPS_MIN_GAP = 25; // cada paso son ~5,3 ms
+
+  function makeDipTracker() {
+    let past = [], dip = null, sinceEvent = HOPS_MIN_GAP;
+    // Devuelve 'attack' (cayó y volvió: nota nueva), 'end' (cayó y no volvió) o null.
+    return (db) => {
+      let event = null;
+      sinceEvent++;
+      if (dip) {
+        dip.min = Math.min(dip.min, db);
+        if (db > dip.min + RISE_DB) event = 'attack';
+        else if (++dip.hops > HOPS_END) event = 'end';
+        if (event) { dip = null; sinceEvent = 0; }
+      } else if (past.length >= 20 && sinceEvent > HOPS_MIN_GAP) {
+        const ref = median(past);
+        if (ref > -65 && db < ref - DIP_DB) dip = { min: db, hops: 0 };
+      }
+      past.push(db);
+      if (past.length > HOPS_REF) past.shift();
+      return event;
+    };
+  }
+
+  function makeBowDetector(sr) {
+    const hop = Math.round(sr * 0.0053), win = 2 * hop;
+    const all = makeDipTracker(), high = makeDipTracker();
+    let pending = 0;
+    const level = (b, end) => {
+      let e = 0;
+      for (let i = end - win; i < end; i++) e += b[i] * b[i];
+      return 10 * Math.log10(e / win + 1e-12);
+    };
+    // Recibe las últimas muestras y cuántas son nuevas. msAgo: hace cuánto empezó la nota.
+    return (allBuf, highBuf, fresh) => {
+      const N = allBuf.length;
+      pending = Math.min(pending + fresh, N - win);
+      let attack = null, ended = false;
+      while (pending >= hop) {
+        pending -= hop;
+        const end = N - pending;
+        const a = all(level(allBuf, end)), h = high(level(highBuf, end));
+        if (a === 'attack' || h === 'attack') attack = { msAgo: (pending / sr) * 1000 };
+        if (a === 'end') ended = true;
+      }
+      return { attack, ended };
+    };
+  }
+
   // ---------- Estado ----------
   const $ = (id) => document.getElementById(id);
   const HOLD_MS = 400;
+  const GRACE_MS = 100;      // un fallo más corto que esto pausa la cuenta, no la borra
+  const EARLY_BOW_MS = 250;  // cambio de arco un poco antes de los 400 ms: vale para la siguiente
+  const RING_MS = 1500;      // tiempo máximo en que la nota anterior puede seguir sonando
+  const WRONG_MS = 200;      // una nota distinta tiene que durar esto para avisar
   let ctx = null, analyser = null, stream = null, buf = null, nsdf = null;
   let tauMin = 0, tauMax = 0, tuneTauMax = 0, rafId = 0, lastFrame = 0;
   let droneNodes = null;
   let song = [], idx = 0, ref = 440, tol = 15;
-  let inTuneSince = null, needReattack = false, reattackPeak = 0, quietSince = null;
+  let inTuneSince = null, needReattack = false, quietSince = null;
+  let allAnalyser = null, highAnalyser = null, allBuf = null, highBuf = null, bowDetector = null, audioSeen = 0;
+  let heldMs = 0, lastInTune = null, earlyBowAt = null, prevMidi = null, bowSinceNote = false, wrongSince = null;
+  let repeatMs = 0, movedOnSince = null;
   let ignoreUntil = 0, noteStart = 0, history = [], stats = [];
   let wakeLock = null;
 
@@ -369,11 +429,36 @@
     analyser.fftSize = 2048;
     src.connect(analyser);
     buf = new Float32Array(analyser.fftSize);
+    // Ventana más larga para no perder nada entre fotogramas en móviles lentos
+    allAnalyser = ctx.createAnalyser();
+    highAnalyser = ctx.createAnalyser();
+    allAnalyser.fftSize = highAnalyser.fftSize = 8192;
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2500;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 9000;
+    src.connect(allAnalyser);
+    src.connect(hp).connect(lp).connect(highAnalyser);
+    allBuf = new Float32Array(allAnalyser.fftSize);
+    highBuf = new Float32Array(highAnalyser.fftSize);
+    resetBow();
     tauMin = Math.floor(ctx.sampleRate / 1500);
     tauMax = Math.ceil(ctx.sampleRate / 170);
     tuneTauMax = Math.ceil(ctx.sampleRate / 130); // por si la cuerda Sol está muy floja
     nsdf = new Float32Array(tuneTauMax + 2);
     $('micState').textContent = 'Micro encendido';
+  }
+
+  function resetBow() {
+    bowDetector = makeBowDetector(ctx.sampleRate);
+    audioSeen = ctx.currentTime;
+  }
+
+  function listenBow() {
+    const t = ctx.currentTime;
+    allAnalyser.getFloatTimeDomainData(allBuf);
+    highAnalyser.getFloatTimeDomainData(highBuf);
+    const fresh = Math.round((t - audioSeen) * ctx.sampleRate);
+    audioSeen = t;
+    return bowDetector(allBuf, highBuf, fresh);
   }
 
   function stopMic() {
@@ -421,6 +506,7 @@
     o.start(t0); o.stop(t0 + secs + 0.05);
     ignoreUntil = performance.now() + secs * 1000 + 200;
     inTuneSince = null;
+    clearHold();
   }
 
   function playRef() {
@@ -611,7 +697,8 @@
 
   function reset() {
     idx = 0; stats = []; history = [];
-    inTuneSince = null; needReattack = false;
+    needReattack = false; repeatMs = 0; movedOnSince = null; prevMidi = null; bowSinceNote = false; wrongSince = null;
+    clearHold();
     noteStart = performance.now();
     song.forEach((n) => { n.readings = []; n.time = 0; });
     renderNote(); renderLanes();
@@ -624,19 +711,39 @@
     $('setup').classList.remove('hidden');
   }
 
+  function clearHold() {
+    heldMs = 0; lastInTune = null; earlyBowAt = null;
+    $('holdBar').style.width = '0';
+  }
+
+  // Un fallo muy corto (ruido del arco, un temblor) no borra lo que ya lleva afinado.
+  function missHold(now) {
+    if (lastInTune !== null && now - lastInTune > GRACE_MS) clearHold();
+  }
+
   function advance(skipped) {
     const n = song[idx];
-    n.time = performance.now() - noteStart;
+    const now = performance.now();
+    const bowAt = earlyBowAt;
+    n.time = now - noteStart;
     n.skipped = !!skipped;
     const prev = n;
     idx++;
-    inTuneSince = null;
-    history = [];
-    noteStart = performance.now();
+    clearHold();
+    noteStart = now;
     $('game').classList.remove('flash'); void $('game').offsetWidth; $('game').classList.add('flash');
     if (idx >= song.length) { finish(); return; }
-    needReattack = song[idx].midi === prev.midi;
-    reattackPeak = 0; quietSince = null;
+    const same = song[idx].midi === prev.midi;
+    if (!same) history = [];
+    prevMidi = prev.midi;
+    bowSinceNote = false; wrongSince = null; quietSince = null;
+    needReattack = same;
+    repeatMs = 0; movedOnSince = null;
+    if (same && !skipped && bowAt !== null) {
+      // Ya había cambiado de arco: la segunda nota está sonando desde entonces.
+      needReattack = false;
+      heldMs = now - bowAt; lastInTune = now;
+    }
     renderNote(); renderLanes();
   }
 
@@ -684,7 +791,10 @@
     $('progressTxt').textContent = `${idx + 1} / ${song.length}`;
     $('meterZone').style.left = (50 - tol) + '%';
     $('meterZone').style.width = (2 * tol) + '%';
-    setHint(needReattack ? 'Otra vez la misma: nueva arcada' : 'Toca la nota', null);
+    const again = prevMidi === n.midi;
+    const bravo = song[idx - 1]?.skipped ? '' : '¡Bien! ';
+    if (again) setHint(`${bravo}Otra vez ${n.name}: cambia el arco`, null);
+    else setHint(prevMidi === null ? 'Toca la nota' : `${bravo}Ahora toca ${n.name}`, null);
   }
 
   function renderLanes() {
@@ -722,65 +832,91 @@
     return s[Math.floor(s.length / 2)];
   }
 
-  function loop(ts) {
+  function loop() {
     rafId = requestAnimationFrame(loop);
     if (!analyser || idx >= song.length) return;
     const now = performance.now();
     if (now - lastFrame < 30) return;
+    const dt = Math.min(now - lastFrame, GRACE_MS);
     lastFrame = now;
+    if (now < ignoreUntil) { resetBow(); return; }
 
     analyser.getFloatTimeDomainData(buf);
     const r = detectPitch(buf, ctx.sampleRate, tauMin, tauMax, nsdf);
+    const bow = listenBow();
     const target = song[idx];
+    const heard = r.clarity >= 0.85 && r.freq > 0;
 
-    if (now < ignoreUntil) return;
+    if (bow.attack) {
+      bowSinceNote = true;
+      if (heldMs >= EARLY_BOW_MS) earlyBowAt = now - bow.attack.msAgo;
+    }
 
-    // Nota repetida: espera a que se corte el sonido o baje la intensidad (nueva arcada)
+    if (heard) {
+      history.push(r.freq);
+      if (history.length > 5) history.shift();
+    }
+    const f = heard ? median(history) : 0;
+    const midi = heard ? freqToMidi(f, ref) : 0;
+    const near = (note, cents) => heard && !!note && Math.abs(midi - note.midi) * 100 <= cents;
+
+    // Si el cambio de arco entre dos iguales fue tan suave que no se notó, pero la nota
+    // siguió afinada otros 400 ms y ya suena la siguiente, la repetida cuenta como tocada.
+    if (needReattack && near(target, tol)) repeatMs += dt;
+    if (repeatMs >= HOLD_MS && song[idx + 1]?.midi !== target.midi && near(song[idx + 1], 50)) {
+      movedOnSince ??= now;
+      if (now - movedOnSince >= GRACE_MS) { advance(false); return; }
+    } else movedOnSince = null;
+
+    // Nota repetida: espera al cambio de arco o a que se corte el sonido
     if (needReattack) {
-      reattackPeak = Math.max(reattackPeak, r.rms);
-      const quiet = r.clarity < 0.7 || r.rms < reattackPeak * 0.4;
-      if (quiet) { quietSince ??= now; if (now - quietSince > 40) { needReattack = false; setHint('Toca la nota', null); } }
-      else quietSince = null;
+      if (r.clarity < 0.7) quietSince ??= now; else quietSince = null;
+      const silent = quietSince !== null && now - quietSince > 40;
+      if (!bow.attack && !bow.ended && !silent) return;
+      needReattack = false;
+      setHint(`Toca ${target.name} otra vez`, null);
+    }
+
+    if (!heard) {
+      missHold(now);
+      if (lastInTune === null) { history = []; $('curDetected').innerHTML = '&nbsp;'; }
+      wrongSince = null;
       return;
     }
 
-    if (r.clarity < 0.85 || !r.freq) {
-      inTuneSince = null; history = [];
-      $('holdBar').style.width = '0';
-      $('curDetected').innerHTML = '&nbsp;';
-      return;
-    }
-
-    history.push(r.freq);
-    if (history.length > 5) history.shift();
-    const f = median(history);
     const cents = 1200 * Math.log2(f / midiToFreq(target.midi, ref));
-    const detMidi = Math.round(freqToMidi(f, ref));
-    $('curDetected').textContent = `Oigo ${NAMES12[((detMidi % 12) + 12) % 12]} · ${f.toFixed(1)} Hz`;
+    const detName = NAMES12[((Math.round(midi) % 12) + 12) % 12];
+    $('curDetected').textContent = `Oigo ${detName} · ${f.toFixed(1)} Hz`;
+
+    // La nota anterior sigue sonando: todavía no ha empezado la nueva, no es un error
+    if (prevMidi !== null && prevMidi !== target.midi && !bowSinceNote &&
+        now - noteStart < RING_MS && Math.abs(midi - prevMidi) < 0.4) return;
 
     if (Math.abs(cents) > 100) {
-      inTuneSince = null;
-      $('holdBar').style.width = '0';
+      missHold(now);
+      wrongSince ??= now;
+      if (now - wrongSince < WRONG_MS) return;
       $('needle').style.left = (cents > 0 ? 100 : 0) + '%';
       $('needle').style.background = 'var(--warn)';
-      setHint(`Esa no es: suena ${NAMES12[((detMidi % 12) + 12) % 12]}`, 'var(--warn)');
+      setHint(`Esa no es: suena ${detName}`, 'var(--warn)');
       return;
     }
 
+    wrongSince = null;
     target.readings.push(cents);
     const c = Math.max(-50, Math.min(50, cents));
     $('needle').style.left = (50 + c) + '%';
 
     if (Math.abs(cents) <= tol) {
-      inTuneSince ??= now;
-      const p = Math.min(1, (now - inTuneSince) / HOLD_MS);
+      if (lastInTune !== null) heldMs += dt;
+      lastInTune = now;
+      const p = Math.min(1, heldMs / HOLD_MS);
       $('holdBar').style.width = (p * 100) + '%';
       $('needle').style.background = 'var(--ok)';
       setHint('¡Afinado! Mantén…', 'var(--ok)');
       if (p >= 1) advance(false);
     } else {
-      inTuneSince = null;
-      $('holdBar').style.width = '0';
+      missHold(now);
       $('needle').style.background = '#fff';
       const open = target.fing && target.fing.finger === 0;
       if (open) setHint(cents > 0 ? 'Alta: la cuerda está desafinada, revísala' : 'Baja: la cuerda está desafinada, revísala', 'var(--warn)');
