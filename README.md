@@ -26,7 +26,7 @@ Los APK firman siempre con la misma clave de depuración (`android/app/debug.key
 
 ## Añadir partituras
 
-En la app, «🎼 Añadir partitura» importa MusicXML (`.musicxml`, `.xml` o `.mxl`). Se guarda solo en el móvil. Se saltan silencios y adornos, y las notas unidas con ligadura cuentan como una. Las notas pequeñas del piano (con el silencio del violín en otra voz) se quitan. En dobles cuerdas se muestran todas las notas y el micro puntúa la que cambia (si cambian varias, la más aguda).
+En la app, «🎼 Añadir partitura» importa MusicXML (`.musicxml`, `.xml` o `.mxl`). Se guarda solo en el móvil. Se saltan silencios y adornos, y las notas unidas con ligadura cuentan como una. Las notas guía del piano se quitan; si el archivo no las trae marcadas, se toman por piano las que suenan mientras otra voz está en silencio. En dobles cuerdas se muestran todas las notas y el micro puntúa la que cambia (si cambian varias, la más aguda).
 
 «🔊 Escuchar» toca la pieza elegida con un sonido sintetizado y el ritmo y la velocidad de la partitura (90 negras por minuto si no la dice), con dobles cuerdas y sin hacer las repeticiones. Los silencios de más de 3 segundos se acortan. Mientras suena se ven la nota, el dedo y las cuerdas, avanzando con el sonido. Las partituras importadas antes de que existiera el botón no guardaron el ritmo: hay que añadirlas otra vez.
 
@@ -41,6 +41,6 @@ uv run fotos_a_musicxml.py "Libro.pdf" --paginas 4-6 --nombre "Mi pieza"
 
 Un PDF suelto dentro de la carpeta cuenta como una pieza.
 
-Al lado de cada pieza deja el `.musicxml` y un `… - revisar.html` con la foto junto a lo leído. No lee las digitaciones, y una nota mal leída que dure lo mismo no sale marcada: hay que compararlo siempre.
+Al lado de cada pieza deja el `.musicxml` y un `… - revisar.html` con la foto junto a lo leído. Las notas pequeñas del piano se marcan como notas guía (`<cue/>`), se ven en azul en el informe y Afina las quita. Para reconocerlas compara su tamaño y mira si el violín está en silencio. Una pieza ya hecha se vuelve a leer con `--repetir`. No lee las digitaciones, y una nota mal leída que dure lo mismo no sale marcada: hay que compararlo siempre.
 
 Las fotos y partituras de cada usuario no se suben al repo.

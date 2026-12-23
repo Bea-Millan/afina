@@ -395,8 +395,9 @@
 
   // Notas guía: en los tutti se imprime en pequeño lo que toca el piano, y encima o debajo
   // el silencio del violín. Si otra voz calla durante toda la nota, esa nota no es del violín.
-  function isCue(note, events) {
-    if (note.cue) return true;
+  // Si el archivo ya trae el piano marcado (lo hace herramientas/fotos_a_musicxml.py), manda la marca.
+  function isCue(note, events, marked) {
+    if (note.cue || marked) return note.cue;
     return [...new Set(events.map((e) => e.voice))].some((voice) => {
       if (voice === note.voice) return false;
       let at = note.start;
@@ -416,6 +417,8 @@
     const text = (el, tag) => (el && child(el, tag)?.textContent.trim()) || '';
     if (doc.querySelector('parsererror') || doc.documentElement.tagName !== 'score-partwise') throw new Error('formato');
     const title = doc.querySelector('work-title')?.textContent.trim() || doc.querySelector('movement-title')?.textContent.trim() || '';
+
+    const marked = !!doc.querySelector('note > cue, miscellaneous-field[name="afina-piano"]');
 
     const readPitch = (pitch) => {
       const alter = Math.round(parseFloat(text(pitch, 'alter')) || 0);
@@ -465,7 +468,7 @@
         marks.forEach((t) => tempos.push({ at: beat(t.pos), bpm: t.bpm }));
         staff ??= all.find((e) => e.tok)?.staff ?? null;
         const events = all.filter((e) => e.staff === staff);
-        const mine = events.filter((e) => e.tok && !isCue(e, events));
+        const mine = events.filter((e) => e.tok && !isCue(e, events, marked));
         if (mine.length < events.filter((e) => e.tok).length) cues.push(measure.getAttribute('number'));
         [...mine].sort((a, b) => a.start - b.start).forEach((e) => {
           const at = beat(e.start), dur = (e.end - e.start) / divisions;

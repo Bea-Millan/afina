@@ -17,6 +17,10 @@ Por cada pieza se guardan, junto a las subcarpetas o al PDF:
 
     Pieza.musicxml       lo que se corrige en MuseScore y se importa en Afina
     Pieza - revisar.html la foto al lado de lo leído, con los compases dudosos en rojo
+                         y las notas del piano en azul
+
+En los tutti, el libro imprime en pequeño lo que toca el piano. Esas notas se marcan
+como «notas guía» (<cue/>), y Afina las quita al importar.
 
 El lector es homr (https://github.com/liebharc/homr). La primera vez descarga sus
 modelos; después funciona sin internet.
@@ -25,6 +29,7 @@ modelos; después funciona sin internet.
 import argparse
 import base64
 import contextlib
+import copy
 import html
 import io
 import re
@@ -32,11 +37,14 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from fractions import Fraction
+from itertools import groupby
 from pathlib import Path
+from statistics import median
 
 FOTOS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
 SEMITONOS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 NOTA_MIN, NOTA_MAX = 55, 100  # del Sol al aire al Mi7
+MARCA_PIANO = "afina-piano"  # avisa a Afina de que el piano ya está marcado
 
 
 def orden_natural(ruta):
@@ -105,6 +113,119 @@ def buscar_piezas(carpeta):
     return piezas
 
 
+# ---------- Notas del piano ----------
+
+@contextlib.contextmanager
+def medir_cabezas(homr):
+    """Guarda en la lista (x, y, tamaño) de cada cabeza de nota que homr ve en la foto.
+
+    El tamaño es el área partida por el hueco entre líneas de su pentagrama al cuadrado, para
+    que dé igual que una parte de la foto esté más cerca que otra.
+    """
+    cabezas, simbolos = [], []
+    predecir, detectar = homr.predict_symbols, homr.detect_single_staffs
+
+    def predecir_y_guardar(*args):
+        simbolos.append(predecir(*args))
+        return simbolos[-1]
+
+    def detectar_y_medir(*args):
+        hoja = detectar(*args)
+        for c in simbolos[-1].noteheads:
+            x, y = c.center
+            pentagrama = min(hoja.staffs, key=lambda s: max(s.min_y - y, y - s.max_y, 0), default=None)
+            if pentagrama:
+                cabezas.append((*hoja.to_input_image((x, y)), c.size[0] * c.size[1] / pentagrama.average_unit_size**2))
+        # Los trocitos sueltos (puntillos, manchas) no son cabezas.
+        minimo = 0.5 * median(c[2] for c in cabezas) if cabezas else 0
+        cabezas[:] = [c for c in cabezas if c[2] >= minimo]
+        return hoja
+
+    homr.predict_symbols, homr.detect_single_staffs = predecir_y_guardar, detectar_y_medir
+    try:
+        yield cabezas
+    finally:
+        homr.predict_symbols, homr.detect_single_staffs = predecir, detectar
+
+
+def area_de(nota, cabezas):
+    """Área de la cabeza más cercana al punto donde homr dice que está la nota."""
+    for c in nota:
+        if c.tag is ET.Comment and (m := re.search(r"imgpos: (\d+), (\d+)", c.text)):
+            x, y = int(m[1]), int(m[2])
+            return min(((cx - x) ** 2 + (cy - y) ** 2, area) for cx, cy, area in cabezas)[1] if cabezas else None
+    return None
+
+
+def notas_con_silencio(compas):
+    """[(nota, si otra voz del mismo pentagrama calla mientras suena)], sin los adornos."""
+    pos, ultimo, notas, silencios = 0, 0, [], []
+    for el in compas:
+        d = int(el.findtext("duration") or 0) if el.tag in ("note", "backup", "forward") else 0
+        if el.tag == "backup":
+            pos -= d
+        elif el.tag == "forward":
+            pos += d
+        elif el.tag == "note" and el.find("grace") is None:
+            inicio = ultimo if el.find("chord") is not None else pos
+            sitio = (el.findtext("staff"), el.findtext("voice"))
+            if el.find("rest") is not None:
+                silencios.append((inicio, inicio + d, sitio))
+            else:
+                notas.append((el, inicio, inicio + d, sitio))
+            if el.find("chord") is None:
+                ultimo, pos = pos, pos + d
+    resultado = []
+    for nota, inicio, fin, (pentagrama, voz) in notas:
+        calla = False
+        for otra in {s[2] for s in silencios if s[2][0] == pentagrama and s[2][1] != voz}:
+            hasta = inicio
+            for a, b, sitio in sorted(silencios):
+                if sitio == otra and a <= hasta < b:
+                    hasta = b
+            calla = calla or hasta >= fin
+        resultado.append((nota, calla))
+    return resultado
+
+
+def marcar_piano(raiz, cabezas):
+    """Marca con <cue/> las notas pequeñas del piano y devuelve en qué compases están.
+
+    Una cabeza suelta no se mide con bastante precisión, así que se compara la mediana de
+    cada grupo. Con el silencio del violín al lado basta con que sean algo más pequeñas; sin
+    él, tiene que ser un compás entero de notas claramente pequeñas.
+    """
+    compases = set()
+    for parte in raiz.iter("part"):
+        notas = []  # [nota, compás, con silencio, área]
+        for i, compas in enumerate(parte.findall("measure")):
+            notas += [[n, i, calla, area_de(n, cabezas)] for n, calla in notas_con_silencio(compas)]
+        normales = [n[3] for n in notas if n[3] and not n[2]]
+        if not normales:
+            continue
+        normal = median(normales)
+
+        def tamano(grupo):
+            areas = [n[3] for n in grupo if n[3]]
+            return median(areas) / normal if areas else None
+
+        piano = []
+        for calla, grupo in groupby(notas, key=lambda n: n[2]):
+            grupo = list(grupo)
+            if calla:
+                if (t := tamano(grupo)) is None or t < 0.85:
+                    piano += grupo
+            else:
+                for _, del_compas in groupby(grupo, key=lambda n: n[1]):
+                    del_compas = list(del_compas)
+                    if len(del_compas) >= 3 and (t := tamano(del_compas)) and t < 0.78:
+                        piano += del_compas
+        for nota, i, _, _ in piano:
+            nota.insert(0, ET.Element("cue"))
+            compases.add(i)
+    return compases
+
+
 # ---------- Revisión de lo leído ----------
 
 def duracion(compas, divisiones):
@@ -157,8 +278,24 @@ def compases_dudosos(raiz):
     return dudosos
 
 
+def tramos(numeros):
+    """[1, 2, 3, 7] -> «1-3, 7»"""
+    grupos = []
+    for n in sorted(numeros):
+        if grupos and grupos[-1][1] == n - 1:
+            grupos[-1][1] = n
+        else:
+            grupos.append([n, n])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in grupos)
+
+
 def dibujar(raiz, dudosos):
     import verovio
+
+    raiz = copy.deepcopy(raiz)
+    for nota in raiz.iter("note"):
+        if nota.find("cue") is not None:
+            nota.set("color", "#0067c5")
 
     verovio.enableLog(verovio.LOG_OFF)
     tk = verovio.toolkit()
@@ -189,12 +326,15 @@ def informe(nombre, paginas, archivo):
         else:
             lista = "".join(f"<li>Compás {p['desde'] + i + 1}: {html.escape(m)}</li>" for i, m in sorted(p["dudosos"].items()))
             derecha = dibujar(p["raiz"], p["dudosos"]) + (f"<ul class=mal>{lista}</ul>" if lista else "<p>Todos los compases cuadran.</p>")
+            if p["piano"]:
+                derecha += f"<p class=piano>Tomado por piano: compases {tramos(p['desde'] + i + 1 for i in p['piano'])}.</p>"
         trozos.append(f"<h2>{html.escape(p['foto'])}</h2><section><img alt='Foto' src='data:image/jpeg;base64,{p['mini']}'>"
                       f"<div>{derecha}</div></section>")
     archivo.write_text(f"""<!DOCTYPE html><html lang="es"><meta charset="utf-8"><title>Revisar {html.escape(nombre)}</title>
 <style>body{{font:16px system-ui;margin:20px;color:#222;background:#fff}}section{{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}}
-img,svg{{width:100%;height:auto}}.mal,.dudoso{{color:#c00}}.dudoso *{{fill:#c00;stroke:#c00}}</style>
+img,svg{{width:100%;height:auto}}.mal,.dudoso{{color:#c00}}.dudoso *{{fill:#c00;stroke:#c00}}.piano{{color:#0067c5}}</style>
 <h1>{html.escape(nombre)}</h1><p>A la izquierda, tu página; a la derecha, lo que se ha leído. En rojo, los compases que no cuadran.
+En azul, las notas pequeñas que toca el piano: Afina no las pide.
 <b>Compara también los negros:</b> si una nota está mal leída pero dura lo mismo, no sale en rojo. Las digitaciones no se leen.
 Corrige en MuseScore el archivo «{html.escape(nombre)}.musicxml».</p>{''.join(trozos)}</html>""", encoding="utf-8")
 
@@ -212,21 +352,24 @@ def leer_pieza(nombre, salida, hojas, registro):
         for n, (ruta, numero) in enumerate(hojas, 1):
             etiqueta = ruta.name if numero is None else f"{ruta.name}, página {numero}"
             print(f"  Página {n} de {len(hojas)} ({etiqueta})… ", end="", flush=True)
-            pagina = {"foto": etiqueta, "raiz": None, "error": "", "desde": total, "dudosos": {}, "mini": ""}
+            pagina = {"foto": etiqueta, "raiz": None, "error": "", "desde": total, "dudosos": {}, "piano": set(), "mini": ""}
             paginas.append(pagina)
             try:
                 copia = Path(tmp) / f"p{n:03}.png"
                 im = abrir_pagina(ruta, numero)
                 im.save(copia, compress_level=1)
                 pagina["mini"] = miniatura(copia)
-                with contextlib.redirect_stderr(registro):
+                with contextlib.redirect_stderr(registro), medir_cabezas(homr) as cabezas:
                     xml = homr.process_image(str(copia), ajustes, XmlGeneratorArguments(), tiempos)
-                raiz = ET.parse(xml).getroot()
+                # Los comentarios de homr dicen en qué punto de la foto está cada nota.
+                raiz = ET.parse(xml, ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))).getroot()
             except Exception as e:  # una foto mala no debe parar el resto
                 pagina["error"] = str(e) or type(e).__name__
                 print("NO SE HA PODIDO LEER")
                 continue
             tiempos = last_time_signatures(raiz)
+            pagina["piano"] = marcar_piano(raiz, cabezas)
+            ET.ElementTree(raiz).write(xml, encoding="UTF-8", xml_declaration=True)
             pagina["dudosos"] = compases_dudosos(raiz)
             compases = max((len(p.findall("measure")) for p in raiz.iter("part")), default=0)
             for parte in raiz.iter("part"):
@@ -235,12 +378,14 @@ def leer_pieza(nombre, salida, hojas, registro):
             pagina["raiz"] = raiz
             total += compases
             xmls.append(xml)
-            print(f"{compases} compases, {len(pagina['dudosos'])} dudosos" + (" (foto pequeña: mejor con más resolución)" if max(im.size) < 1800 else ""))
+            print(f"{compases} compases, {len(pagina['dudosos'])} dudosos" + (f", piano en {tramos(pagina['desde'] + i + 1 for i in pagina['piano'])}" if pagina["piano"] else "") + (" (foto pequeña: mejor con más resolución)" if max(im.size) < 1800 else ""))
 
         if xmls:
             with contextlib.redirect_stderr(registro):
                 raiz = process_concat(xmls)[0]
             raiz.find("work/work-title").text = nombre
+            varios = ET.SubElement(raiz.find("identification"), "miscellaneous")
+            ET.SubElement(varios, "miscellaneous-field", name=MARCA_PIANO).text = "marcado"
             for p in raiz.iter("part-name"):
                 p.text = "Violín"
             ET.indent(raiz)
