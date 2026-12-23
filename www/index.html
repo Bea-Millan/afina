@@ -33,6 +33,7 @@
   /* Nota actual */
   #current { display: flex; align-items: center; gap: 16px; }
   #curNote { font-size: clamp(56px, 16vw, 96px); font-weight: 800; line-height: 1; min-width: 2.2em; }
+  #curNote.chord { font-size: clamp(30px, 9vw, 56px); }
   #curFinger { font-size: clamp(20px, 5vw, 28px); font-weight: 700; }
   #curDetected { font-size: 16px; color: var(--muted); margin-top: 4px; }
   #progressTxt { margin-left: auto; text-align: right; color: var(--muted); font-size: 14px; }
@@ -144,7 +145,7 @@
       </label>
     </div>
     <div id="customBox" class="hidden" style="margin-top: 10px">
-      <label>Notas separadas por espacios (La4, Do#5, Sib4… o A4, C#5, Bb4…)
+      <label>Notas separadas por espacios (La4, Do#5, Sib4… o A4, C#5, Bb4…). Dobles cuerdas con +: La4+Mi5
         <textarea id="customNotes" spellcheck="false">La4 Si4 Do#5 Re5 Mi5 Re5 Do#5 Si4 La4</textarea>
       </label>
     </div>
@@ -288,13 +289,34 @@
     return best ? { string: best.s, finger: FINGER[best.d] } : null;
   }
 
+  // En las dobles cuerdas cada nota va en una cuerda distinta, de aguda a grave.
+  function chordFingering(ns) {
+    let above = 4;
+    return [...ns].reverse().map((n) => {
+      let fing = fingering(n.midi);
+      if (fing && fing.string >= above) {
+        const d = above > 0 ? n.midi - STRINGS[above - 1].midi : -1;
+        fing = d >= 0 && d <= 7 ? { string: above - 1, finger: FINGER[d] } : null;
+      }
+      above = fing ? fing.string : n.midi > 83 ? 3 : above;
+      return { ...n, fing };
+    }).reverse();
+  }
+
   function buildSong(text) {
     const notes = [];
     const bad = [];
     text.split(/\s+/).filter(Boolean).forEach((tok) => {
-      const n = parseNote(tok);
-      if (!n) { bad.push(tok); return; }
-      notes.push({ ...n, fing: fingering(n.midi) });
+      const ns = tok.split('+').map(parseNote);
+      if (ns.includes(null)) { bad.push(tok); return; }
+      ns.sort((a, b) => a.midi - b.midi);
+      const all = chordFingering(ns);
+      // En una doble cuerda se escucha la nota que cambia: es el dedo que hay que colocar.
+      // Si no cambia ninguna o cambian varias, la más aguda.
+      const before = notes.length ? notes[notes.length - 1].all.map((n) => n.midi) : [];
+      const fresh = all.filter((n) => !before.includes(n.midi));
+      const { midi, fing } = fresh.pop() || all[all.length - 1];
+      notes.push({ midi, fing, name: ns.map((n) => n.name).join('+'), all });
     });
     return { notes, bad };
   }
@@ -334,40 +356,92 @@
     return read(files.get(name));
   }
 
-  // Devuelve { title, parts: [{ name, text }] }, con las notas en el mismo formato que «Mis notas».
-  // Se saltan los silencios y las notas de adorno; una ligadura de unión es una sola nota
-  // y en las dobles cuerdas se queda la nota más aguda, porque el micro oye una sola.
+  // Notas guía: en los tutti se imprime en pequeño lo que toca el piano, y encima o debajo
+  // el silencio del violín. Si otra voz calla durante toda la nota, esa nota no es del violín.
+  function isCue(note, events) {
+    if (note.cue) return true;
+    return [...new Set(events.map((e) => e.voice))].some((voice) => {
+      if (voice === note.voice) return false;
+      let at = note.start;
+      events.filter((e) => e.rest && e.voice === voice).sort((a, b) => a.start - b.start)
+        .forEach((e) => { if (e.start <= at && e.end > at) at = e.end; });
+      return at >= note.end;
+    });
+  }
+
+  // Devuelve { title, parts: [{ name, text, cues }] }, con las notas en el mismo formato que
+  // «Mis notas» y cues = compases de los que se han quitado notas guía.
+  // Se saltan los silencios y los adornos, y una ligadura de unión es una sola nota.
   function parseScore(xml) {
     const doc = new DOMParser().parseFromString(xml, 'text/xml');
     const child = (el, tag) => [...el.children].find((c) => c.tagName === tag);
     const text = (el, tag) => (el && child(el, tag)?.textContent.trim()) || '';
     if (doc.querySelector('parsererror') || doc.documentElement.tagName !== 'score-partwise') throw new Error('formato');
     const title = doc.querySelector('work-title')?.textContent.trim() || doc.querySelector('movement-title')?.textContent.trim() || '';
+
+    const readPitch = (pitch) => {
+      const alter = Math.round(parseFloat(text(pitch, 'alter')) || 0);
+      const step = STEP[text(pitch, 'step')];
+      const midi = (parseInt(text(pitch, 'octave'), 10) + 1) * 12 + step + alter;
+      const tok = Math.abs(alter) <= 1
+        ? SOLFA[step] + (alter === 1 ? '#' : alter === -1 ? 'b' : '') + text(pitch, 'octave')
+        : ES12[midi % 12] + (Math.floor(midi / 12) - 1);
+      return { midi, tok };
+    };
+
+    const readMeasure = (measure) => {
+      const events = [];
+      let pos = 0;
+      [...measure.children].forEach((el) => {
+        const dur = parseFloat(text(el, 'duration')) || 0;
+        if (el.tagName === 'backup') pos -= dur;
+        else if (el.tagName === 'forward') pos += dur;
+        else if (el.tagName === 'note' && !child(el, 'grace')) {
+          const chord = child(el, 'chord'), pitch = child(el, 'pitch');
+          const start = chord && events.length ? events[events.length - 1].start : pos;
+          events.push({
+            start, end: start + dur, voice: text(el, 'voice'), staff: text(el, 'staff'),
+            rest: !!child(el, 'rest'), cue: !!child(el, 'cue'),
+            tied: [...el.children].some((c) => c.tagName === 'tie' && c.getAttribute('type') === 'stop'),
+            ...(pitch && readPitch(pitch)),
+          });
+          if (!chord) pos += dur;
+        }
+      });
+      return events;
+    };
+
     const parts = [...doc.documentElement.children].filter((p) => p.tagName === 'part').map((part, i) => {
       const info = [...doc.querySelectorAll('score-part')].find((p) => p.id === part.id);
-      const notes = [];
-      let voice = null;
-      [...part.querySelectorAll('note')].forEach((n) => {
-        const pitch = child(n, 'pitch');
-        if (!pitch || child(n, 'grace') || child(n, 'cue')) return;
-        const v = text(n, 'voice') + '/' + text(n, 'staff');
-        voice ??= v;
-        if (v !== voice) return;
-        const alter = Math.round(parseFloat(text(pitch, 'alter')) || 0);
-        const step = STEP[text(pitch, 'step')];
-        const midi = (parseInt(text(pitch, 'octave'), 10) + 1) * 12 + step + alter;
-        const tok = Math.abs(alter) <= 1
-          ? SOLFA[step] + (alter === 1 ? '#' : alter === -1 ? 'b' : '') + text(pitch, 'octave')
-          : ES12[midi % 12] + (Math.floor(midi / 12) - 1);
-        const tied = [...n.children].some((c) => c.tagName === 'tie' && c.getAttribute('type') === 'stop');
-        const last = notes[notes.length - 1];
-        if (child(n, 'chord') && last) {
-          if (midi > last.midi) Object.assign(last, { midi, tok });
-        } else if (!(tied && last && last.midi === midi)) notes.push({ midi, tok });
+      const out = [], cues = [];
+      let staff = null, last = [];
+      [...part.children].filter((m) => m.tagName === 'measure').forEach((measure) => {
+        const all = readMeasure(measure);
+        staff ??= all.find((e) => e.tok)?.staff ?? null;
+        const events = all.filter((e) => e.staff === staff);
+        const mine = events.filter((e) => e.tok && !isCue(e, events));
+        if (mine.length < events.filter((e) => e.tok).length) cues.push(measure.getAttribute('number'));
+        [...new Set(mine.map((e) => e.start))].sort((a, b) => a - b).forEach((start) => {
+          const chord = new Map(mine.filter((e) => e.start === start).map((e) => [e.midi, e]));
+          const notes = [...chord.values()].sort((a, b) => a.midi - b.midi);
+          if (notes.every((n) => n.tied && last.includes(n.midi))) return;
+          out.push(notes.map((n) => n.tok).join('+'));
+          last = notes.map((n) => n.midi);
+        });
       });
-      return { name: text(info, 'part-name') || `Parte ${i + 1}`, text: notes.map((n) => n.tok).join(' ') };
+      return { name: text(info, 'part-name') || `Parte ${i + 1}`, text: out.join(' '), cues };
     }).filter((p) => p.text);
     return { title, parts };
+  }
+
+  // [1, 2, 3, 7] -> «1-3, 7»
+  function ranges(nums) {
+    const out = [];
+    nums.map(Number).forEach((n) => {
+      const r = out[out.length - 1];
+      if (r && n === r[1] + 1) r[1] = n; else out.push([n, n]);
+    });
+    return out.map(([a, b]) => (a === b ? a : `${a}-${b}`)).join(', ');
   }
 
   const midiToFreq = (midi, ref) => ref * Math.pow(2, (midi - 69) / 12);
@@ -415,6 +489,21 @@
     const shift = den !== 0 ? (a - c) / (2 * den) : 0;
     const clarity = b - ((a - c) * shift) / 4;
     return { freq: sr / (t + shift), clarity, rms };
+  }
+
+  // Con dos cuerdas sonando a la vez el método anterior oye una nota más grave que las dos.
+  // Aquí se busca en el espectro si suena la nota pedida (±1 semitono) y a qué altura.
+  function findPitch(db, sr, freq) {
+    const bin = sr / (2 * db.length);
+    let max = -Infinity;
+    for (let i = Math.floor(180 / bin); i < 4000 / bin; i++) if (db[i] > max) max = db[i];
+    let p = -1;
+    for (let i = Math.ceil(freq * 0.944 / bin); i <= freq * 1.06 / bin; i++) {
+      if (db[i] > db[i - 1] && db[i] >= db[i + 1] && (p < 0 || db[i] > db[p])) p = i;
+    }
+    if (p < 0 || db[p] < -75 || db[p] < max - 30) return 0;
+    const a = db[p - 1], b = db[p], c = db[p + 1];
+    return (p + (a - c) / (2 * (a - 2 * b + c))) * bin;
   }
 
   // ---------- Detección de cambios de arco ----------
@@ -482,7 +571,7 @@
   let droneNodes = null;
   let song = [], idx = 0, ref = 440, tol = 15;
   let inTuneSince = null, needReattack = false, quietSince = null;
-  let allAnalyser = null, highAnalyser = null, allBuf = null, highBuf = null, bowDetector = null, audioSeen = 0;
+  let allAnalyser = null, highAnalyser = null, allBuf = null, highBuf = null, spectrum = null, bowDetector = null, audioSeen = 0;
   let heldMs = 0, lastInTune = null, earlyBowAt = null, prevMidi = null, bowSinceNote = false, wrongSince = null;
   let repeatMs = 0, movedOnSince = null;
   let ignoreUntil = 0, noteStart = 0, history = [], stats = [];
@@ -525,16 +614,19 @@
   }
   function selectSong(v) { $('song').value = v; store.set('song', v); toggleCustom(); }
 
-  function addPiece(name, text) {
+  function addPiece(name, { text, cues }) {
     const id = Date.now();
+    const old = pieces.some((p) => p.name === name);
     $('partBox').classList.add('hidden');
     pending = null;
-    if (!savePieces([...pieces, { id, name, text }])) {
+    if (!savePieces([...pieces.filter((p) => p.name !== name), { id, name, text }])) {
       $('importMsg').textContent = 'No queda sitio para guardar la partitura. Quita alguna que ya no uses.';
       return;
     }
     selectSong('p:' + id);
-    $('importMsg').textContent = `«${name}» añadida: ${text.split(' ').length} notas. Se queda solo en este móvil.`;
+    $('importMsg').textContent = `«${name}» ${old ? 'actualizada' : 'añadida'}: ${text.split(' ').length} notas`
+      + (text.includes('+') ? `, ${text.split(' ').filter((t) => t.includes('+')).length} de ellas en dobles cuerdas` : '') + '.'
+      + (cues.length ? ` He quitado las notas del piano de estos compases: ${ranges(cues)}.` : '');
   }
 
   $('importBtn').addEventListener('click', () => $('xmlFile').click());
@@ -553,7 +645,7 @@
     }
     const name = score.title || file.name.replace(/\.[^.]+$/, '');
     if (!score.parts.length) { $('importMsg').textContent = 'Esa partitura no tiene notas.'; return; }
-    if (score.parts.length === 1) { addPiece(name, score.parts[0].text); return; }
+    if (score.parts.length === 1) { addPiece(name, score.parts[0]); return; }
     pending = { name, parts: score.parts };
     $('partSel').replaceChildren(...score.parts.map((p, i) => new Option(`${i + 1}. ${p.name}`, i)));
     $('importMsg').textContent = '';
@@ -561,7 +653,7 @@
   });
   $('partOk').addEventListener('click', () => {
     const p = pending.parts[$('partSel').value];
-    addPiece(`${pending.name} · ${p.name}`, p.text);
+    addPiece(`${pending.name} · ${p.name}`, p);
   });
   $('partCancel').addEventListener('click', () => { pending = null; $('partBox').classList.add('hidden'); });
   $('delPieceBtn').addEventListener('click', () => {
@@ -589,12 +681,14 @@
     allAnalyser = ctx.createAnalyser();
     highAnalyser = ctx.createAnalyser();
     allAnalyser.fftSize = highAnalyser.fftSize = 8192;
+    allAnalyser.smoothingTimeConstant = 0;
     const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2500;
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 9000;
     src.connect(allAnalyser);
     src.connect(hp).connect(lp).connect(highAnalyser);
     allBuf = new Float32Array(allAnalyser.fftSize);
     highBuf = new Float32Array(highAnalyser.fftSize);
+    spectrum = new Float32Array(allAnalyser.frequencyBinCount);
     resetBow();
     tauMin = Math.floor(ctx.sampleRate / 1500);
     tauMax = Math.ceil(ctx.sampleRate / 170);
@@ -650,23 +744,25 @@
     droneNodes = null;
   }
 
-  function playTone(midi, secs) {
-    const f = midiToFreq(midi, ref);
+  function playTone(midis, secs) {
     const g = ctx.createGain();
     const t0 = ctx.currentTime;
     g.gain.setValueAtTime(0, t0);
     g.gain.linearRampToValueAtTime(0.25, t0 + 0.05);
     g.gain.exponentialRampToValueAtTime(0.001, t0 + secs);
-    const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f;
-    o.connect(g).connect(ctx.destination);
-    o.start(t0); o.stop(t0 + secs + 0.05);
+    g.connect(ctx.destination);
+    midis.forEach((midi) => {
+      const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = midiToFreq(midi, ref);
+      o.connect(g);
+      o.start(t0); o.stop(t0 + secs + 0.05);
+    });
     ignoreUntil = performance.now() + secs * 1000 + 200;
     inTuneSince = null;
     clearHold();
   }
 
   function playRef() {
-    if (song[idx] && ctx) playTone(song[idx].midi, 1.2);
+    if (song[idx] && ctx) playTone(song[idx].all.map((n) => n.midi), 1.2);
   }
 
   // ---------- Afinar las cuerdas ----------
@@ -894,11 +990,14 @@
     noteStart = now;
     $('game').classList.remove('flash'); void $('game').offsetWidth; $('game').classList.add('flash');
     if (idx >= song.length) { finish(); return; }
-    const same = song[idx].midi === prev.midi;
+    const next = song[idx];
+    const same = prev.all.some((n) => n.midi === next.midi);
+    // La nota que se escucha en una doble cuerda puede ser un armónico de lo que sigue sonando.
+    const rings = next.all.length > 1 && prev.all.some((n) => [12, 19, 24, 28, 31, 36].includes(next.midi - n.midi));
     if (!same) history = [];
     prevMidi = prev.midi;
     bowSinceNote = false; wrongSince = null; quietSince = null;
-    needReattack = same;
+    needReattack = same || rings;
     repeatMs = 0; movedOnSince = null;
     if (same && !skipped && bowAt !== null) {
       // Ya había cambiado de arco: la segunda nota está sonando desde entonces.
@@ -939,6 +1038,7 @@
   }
 
   function fingerText(n) {
+    if (n.all.length > 1) return `${{ 2: 'Dos', 3: 'Tres' }[n.all.length] || 'Cuatro'} cuerdas a la vez`;
     if (!n.fing) return n.midi > 83 ? 'En la cuerda Mi, sube la mano' : 'Esta nota no está en el violín';
     const s = STRINGS[n.fing.string].name;
     return n.fing.finger === 0 ? `Cuerda ${s} al aire` : `Dedo ${n.fing.finger} en ${s}`;
@@ -947,12 +1047,13 @@
   function renderNote() {
     const n = song[idx];
     $('curNote').textContent = n.name;
+    $('curNote').classList.toggle('chord', n.all.length > 1);
     $('curNote').style.color = n.fing ? STRINGS[n.fing.string].color : n.midi > 83 ? 'var(--mi)' : 'var(--ink)';
     $('curFinger').textContent = fingerText(n);
     $('progressTxt').textContent = `${idx + 1} / ${song.length}`;
     $('meterZone').style.left = (50 - tol) + '%';
     $('meterZone').style.width = (2 * tol) + '%';
-    const again = prevMidi === n.midi;
+    const again = prevMidi !== null && song[idx - 1].all.map((x) => x.midi).join() === n.all.map((x) => x.midi).join();
     const bravo = song[idx - 1]?.skipped ? '' : '¡Bien! ';
     if (again) setHint(`${bravo}Otra vez ${n.name}: cambia el arco`, null);
     else setHint(prevMidi === null ? 'Toca la nota' : `${bravo}Ahora toca ${n.name}`, null);
@@ -966,10 +1067,11 @@
       const isNow = k === upcoming.length - 1;
       for (let s = 0; s < 4; s++) {
         const cell = document.createElement('div');
-        if ((n.fing ? n.fing.string : n.midi > 83 ? 3 : -1) === s) {
+        const here = n.all.find((x) => (x.fing ? x.fing.string : x.midi > 83 ? 3 : -1) === s);
+        if (here) {
           cell.className = 'chip' + (isNow ? ' now' : ' later');
           cell.style.background = STRINGS[s].color;
-          cell.innerHTML = `<span class="f">${n.fing ? n.fing.finger : '↑'}</span><span class="n">${n.name}</span>`;
+          cell.innerHTML = `<span class="f">${here.fing ? here.fing.finger : '↑'}</span><span class="n">${here.name}</span>`;
         } else cell.className = 'empty';
         lanes.appendChild(cell);
       }
@@ -1006,7 +1108,13 @@
     const r = detectPitch(buf, ctx.sampleRate, tauMin, tauMax, nsdf);
     const bow = listenBow();
     const target = song[idx];
-    const heard = r.clarity >= 0.85 && r.freq > 0;
+    const chord = target.all.length > 1;
+    let freq = r.clarity >= 0.85 ? r.freq : 0;
+    if (chord) {
+      allAnalyser.getFloatFrequencyData(spectrum);
+      freq = findPitch(spectrum, ctx.sampleRate, midiToFreq(target.midi, ref));
+    }
+    const heard = freq > 0;
 
     if (bow.attack) {
       bowSinceNote = true;
@@ -1014,7 +1122,7 @@
     }
 
     if (heard) {
-      history.push(r.freq);
+      history.push(freq);
       if (history.length > 5) history.shift();
     }
     const f = heard ? median(history) : 0;
@@ -1051,7 +1159,7 @@
 
     // La nota anterior sigue sonando: todavía no ha empezado la nueva, no es un error
     if (prevMidi !== null && prevMidi !== target.midi && !bowSinceNote &&
-        now - noteStart < RING_MS && Math.abs(midi - prevMidi) < 0.4) return;
+        now - noteStart < RING_MS && (Math.abs(midi - prevMidi) < 0.4 || (!chord && song[idx - 1].all.length > 1 && Math.abs(cents) > 100))) return;
 
     if (Math.abs(cents) > 100) {
       missHold(now);
@@ -1087,7 +1195,7 @@
 
   $('tStartBtn').addEventListener('click', startTuning);
   $('tDoneBtn').addEventListener('click', leaveTuner);
-  $('tRefBtn').addEventListener('click', () => { clearTuneMeter(); playTone(STRINGS[tuneIdx].midi, 2); });
+  $('tRefBtn').addEventListener('click', () => { clearTuneMeter(); playTone([STRINGS[tuneIdx].midi], 2); });
   $('ref').addEventListener('change', () => { ref = parseFloat($('ref').value); tuned = [false, false, false, false]; if (stream) selectString(TUNE_ORDER[0]); else showTuner(); });
   $('tuneBtn').addEventListener('click', showTuner);
   renderStrings();
