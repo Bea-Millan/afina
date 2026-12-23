@@ -36,6 +36,11 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
+      - name: Poner el número de versión en la app
+        run: |
+          sed -i "s/versión de desarrollo/versión ${{ github.run_number }}/" www/index.html
+          grep -q "Afina · versión ${{ github.run_number }}<" www/index.html
+
       - name: Copiar la web al proyecto Android
         run: npx cap sync android
 
