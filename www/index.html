@@ -46,6 +46,7 @@
   #needle, #tNeedle { position: absolute; top: 4px; width: 8px; height: 48px; margin-left: -4px; border-radius: 4px;
     background: #fff; left: 50%; transition: left 60ms linear, background 120ms; }
   .scale { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+  #game.listening .micOnly { display: none; }
   #hint, #tHint { font-size: clamp(20px, 5.5vw, 28px); font-weight: 700; margin-top: 10px; min-height: 1.3em; }
   #hold, #tHold { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; margin-top: 10px; }
   #holdBar, #tHoldBar { height: 100%; width: 0; background: var(--ok); }
@@ -190,17 +191,19 @@
       <div id="progressTxt">0 / 0</div>
     </div>
 
-    <div id="meter" aria-hidden="true">
-      <div id="meterTrack"></div><div id="meterZone"></div><div id="meterCenter"></div><div id="needle"></div>
+    <div class="micOnly">
+      <div id="meter" aria-hidden="true">
+        <div id="meterTrack"></div><div id="meterZone"></div><div id="meterCenter"></div><div id="needle"></div>
+      </div>
+      <div class="scale"><span>Hay que subir</span><span>Afinado</span><span>Hay que bajar</span></div>
+      <div id="hint" role="status" aria-live="polite">Toca la nota</div>
+      <div id="hold"><div id="holdBar"></div></div>
     </div>
-    <div class="scale"><span>Hay que subir</span><span>Afinado</span><span>Hay que bajar</span></div>
-    <div id="hint" role="status" aria-live="polite">Toca la nota</div>
-    <div id="hold"><div id="holdBar"></div></div>
 
     <div class="row" style="margin-top: 12px">
-      <button id="refBtn">🔊 Oír la nota</button>
-      <button id="skipBtn">Saltar</button>
-      <button id="restartBtn">Reiniciar</button>
+      <button id="refBtn" class="micOnly">🔊 Oír la nota</button>
+      <button id="skipBtn" class="micOnly">Saltar</button>
+      <button id="restartBtn" class="micOnly">Reiniciar</button>
       <button id="stopBtn">Parar</button>
     </div>
   </section>
@@ -841,6 +844,20 @@
     }), []);
   }
 
+  // Qué nota de la pieza se ve en cada momento: [[ms, índice], …]. Casi siempre hay una nota
+  // por cada comienzo de sonido; si alguna ligadura no cuadra, se busca la siguiente que coincida.
+  function followPlay(notes, play) {
+    const starts = new Map();
+    play.forEach(([at, , midi]) => starts.set(at, [...(starts.get(at) || []), midi]));
+    let i = -1;
+    return [...starts].map(([at, midis]) => {
+      const ahead = notes.slice(i + 1, i + 5).findIndex((n) => midis.every((m) => n.all.some((x) => x.midi === m)));
+      if (starts.size === notes.length) i++;
+      else if (ahead >= 0) i += ahead + 1;
+      return [at, Math.max(0, i)];
+    });
+  }
+
   function listen() {
     const notes = pickedNotes();
     if (!notes) return;
@@ -856,7 +873,27 @@
     lp.connect(out).connect(ctx.destination);
     const t0 = ctx.currentTime + 0.15;
     const end = t0 + Math.max(...play.map(([at, dur]) => at + dur)) / 1000 + 0.2;
-    const me = listening = { out, timer: 0, lock: null };
+    const me = listening = { out, timer: 0, raf: 0, lock: null };
+
+    // Se ven las mismas notas y cuerdas que en el juego, al paso del sonido.
+    const steps = followPlay(notes, play);
+    let step = 0;
+    song = notes; idx = 0; prevMidi = null;
+    const draw = () => { renderNote(); renderLanes(); };
+    const follow = () => {
+      me.raf = requestAnimationFrame(follow);
+      const ms = (ctx.currentTime - (ctx.outputLatency || 0) - t0) * 1000;
+      while (step + 1 < steps.length && steps[step + 1][0] <= ms) step++;
+      if (steps[step][1] !== idx) { idx = steps[step][1]; draw(); }
+    };
+    $('curDetected').innerHTML = '&nbsp;';
+    $('game').classList.add('listening');
+    $('setup').classList.add('hidden');
+    ['game', 'lanesPanel'].forEach((id) => $(id).classList.remove('hidden'));
+    draw();
+    follow();
+    scrollTo(0, 0);
+
     let next = 0;
     // Las notas se programan poco a poco: una pieza larga son cientos de osciladores.
     const tick = () => {
@@ -878,19 +915,21 @@
     };
     me.timer = setInterval(tick, 200);
     tick();
-    $('listenBtn').textContent = '⏹ Parar';
     navigator.wakeLock?.request('screen').then((l) => { if (listening === me) me.lock = l; else l.release(); }).catch(() => {});
   }
 
   function stopListening() {
     if (!listening) return;
-    const { out, timer, lock } = listening;
+    const { out, timer, raf, lock } = listening;
     listening = null;
     clearInterval(timer);
+    cancelAnimationFrame(raf);
     out.gain.setTargetAtTime(0, ctx.currentTime, 0.015); // sin chasquido
     setTimeout(() => out.disconnect(), 150);
     lock?.release().catch(() => {});
-    $('listenBtn').textContent = '🔊 Escuchar';
+    $('game').classList.remove('listening');
+    ['game', 'lanesPanel'].forEach((id) => $(id).classList.add('hidden'));
+    $('setup').classList.remove('hidden');
   }
 
   // ---------- Afinar las cuerdas ----------
@@ -1337,9 +1376,9 @@
   $('tuneBtn').addEventListener('click', showTuner);
   renderStrings();
   $('startBtn').addEventListener('click', start);
-  $('listenBtn').addEventListener('click', () => (listening ? stopListening() : listen()));
+  $('listenBtn').addEventListener('click', listen);
   $('customNotes').addEventListener('input', stopListening);
-  $('stopBtn').addEventListener('click', stop);
+  $('stopBtn').addEventListener('click', () => (listening ? stopListening() : stop()));
   $('skipBtn').addEventListener('click', () => advance(true));
   $('restartBtn').addEventListener('click', reset);
   $('refBtn').addEventListener('click', playRef);
