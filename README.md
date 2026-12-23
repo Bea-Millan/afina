@@ -28,13 +28,16 @@ Los APK firman siempre con la misma clave de depuración (`android/app/debug.key
 
 En la app, «🎼 Añadir partitura» importa MusicXML (`.musicxml`, `.xml` o `.mxl`). Se guarda solo en el móvil. Se saltan silencios y adornos, las notas ligadas cuentan como una y, en dobles cuerdas, se queda la más aguda.
 
-### De fotos a MusicXML
+### De fotos o PDF a MusicXML
 
-`herramientas/fotos_a_musicxml.py` lee fotos en el ordenador, sin subirlas a ningún sitio. Necesita [uv](https://docs.astral.sh/uv/), que instala lo demás. Una subcarpeta por pieza, con las páginas en orden de nombre:
+`herramientas/fotos_a_musicxml.py` lee fotos y PDF en el ordenador, sin subirlos a ningún sitio. Necesita [uv](https://docs.astral.sh/uv/), que instala lo demás. Una subcarpeta por pieza, con las páginas en orden de nombre:
 
 ```
 uv run fotos_a_musicxml.py "Mis partituras"
+uv run fotos_a_musicxml.py "Libro.pdf" --paginas 4-6 --nombre "Mi pieza"
 ```
+
+Un PDF suelto dentro de la carpeta cuenta como una pieza.
 
 Al lado de cada pieza deja el `.musicxml` y un `… - revisar.html` con la foto junto a lo leído. No lee las digitaciones, y una nota mal leída que dure lo mismo no sale marcada: hay que compararlo siempre.
 

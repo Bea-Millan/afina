@@ -1,14 +1,19 @@
 # /// script
 # requires-python = ">=3.11,<3.14"
-# dependencies = ["homr[cpu]==1.0.0", "verovio>=5", "pillow-heif>=1"]
+# dependencies = ["homr[cpu]==1.0.0", "verovio>=5", "pillow-heif>=1", "pypdfium2>=4,<6"]
 # ///
-"""Convierte fotos de partituras en MusicXML, sin subirlas a ningún sitio.
+"""Convierte fotos o PDF de partituras en MusicXML, sin subirlos a ningún sitio.
 
     uv run fotos_a_musicxml.py "Mis partituras"
 
 Dentro de la carpeta, cada subcarpeta es una pieza y sus fotos son las páginas,
 en orden de nombre (1.jpg, 2.jpg…). También vale una carpeta con las fotos sueltas
-de una sola pieza. Por cada pieza se guardan, junto a las subcarpetas:
+de una sola pieza. Cada PDF suelto es una pieza; dentro de una subcarpeta, sus páginas
+se suman a las demás. También se puede pasar un PDF directamente y elegir páginas:
+
+    uv run fotos_a_musicxml.py "Libro.pdf" --paginas 4-6 --nombre "Mi pieza"
+
+Por cada pieza se guardan, junto a las subcarpetas o al PDF:
 
     Pieza.musicxml       lo que se corrige en MuseScore y se importa en Afina
     Pieza - revisar.html la foto al lado de lo leído, con los compases dudosos en rojo
@@ -38,19 +43,65 @@ def orden_natural(ruta):
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", ruta.name)]
 
 
-def fotos_de(carpeta):
-    return sorted((f for f in carpeta.iterdir() if f.suffix.lower() in FOTOS and not f.name.startswith(".")),
+def archivos_de(carpeta, tipos):
+    return sorted((f for f in carpeta.iterdir() if f.is_file() and f.suffix.lower() in tipos and not f.name.startswith(".")),
                   key=orden_natural)
 
 
+def paginas_pdf(ruta, elegidas=None):
+    """[(ruta, número de página)], contando desde 1."""
+    import pypdfium2
+
+    try:
+        with pypdfium2.PdfDocument(ruta) as pdf:
+            total = len(pdf)
+    except pypdfium2.PdfiumError:
+        sys.exit(f"No puedo abrir «{ruta.name}»: está dañado o tiene contraseña.")
+    if elegidas and elegidas[1] > total:
+        sys.exit(f"«{ruta.name}» solo tiene {total} páginas.")
+    desde, hasta = elegidas or (1, total)
+    return [(ruta, n) for n in range(desde, hasta + 1)]
+
+
+def paginas_de(archivos):
+    """Una foto es una página (ruta, None); un PDF, todas las suyas."""
+    return [p for f in archivos for p in (paginas_pdf(f) if f.suffix.lower() == ".pdf" else [(f, None)])]
+
+
+def abrir_pagina(ruta, numero):
+    from PIL import Image, ImageOps
+
+    if numero is None:
+        with Image.open(ruta) as im:
+            return ImageOps.exif_transpose(im).convert("RGB")
+    import pypdfium2
+
+    with pypdfium2.PdfDocument(ruta) as pdf:
+        pagina = pdf[numero - 1]
+        return pagina.render(scale=3300 / max(pagina.get_size())).to_pil().convert("RGB")
+
+
+def rango_paginas(texto):
+    m = re.fullmatch(r"(\d+)(?:-(\d+))?", texto.replace(" ", ""))
+    desde, hasta = (int(m[1]), int(m[2] or m[1])) if m else (0, 0)
+    if not 1 <= desde <= hasta:
+        raise argparse.ArgumentTypeError("escribe una página (4) o un tramo (4-6)")
+    return desde, hasta
+
+
 def buscar_piezas(carpeta):
-    """Devuelve [(nombre, carpeta de salida, fotos)]."""
-    piezas = []
-    if sueltas := fotos_de(carpeta):
-        piezas.append((carpeta.name, carpeta, sueltas))
+    """Devuelve [(nombre, carpeta de salida, páginas)]."""
+    piezas = [(pdf.stem, carpeta, paginas_de([pdf])) for pdf in archivos_de(carpeta, {".pdf"})]
+    if sueltas := archivos_de(carpeta, FOTOS):
+        piezas.append((carpeta.name, carpeta, paginas_de(sueltas)))
     for sub in sorted((d for d in carpeta.iterdir() if d.is_dir()), key=orden_natural):
-        if fotos := fotos_de(sub):
-            piezas.append((sub.name, carpeta, fotos))
+        if archivos := archivos_de(sub, FOTOS | {".pdf"}):
+            piezas.append((sub.name, carpeta, paginas_de(archivos)))
+    vistos = set()
+    for nombre, _, _ in piezas:
+        if nombre.lower() in vistos:
+            sys.exit(f"Hay dos piezas que se llaman «{nombre}». Cambia el nombre de una.")
+        vistos.add(nombre.lower())
     return piezas
 
 
@@ -143,16 +194,14 @@ def informe(nombre, paginas, archivo):
     archivo.write_text(f"""<!DOCTYPE html><html lang="es"><meta charset="utf-8"><title>Revisar {html.escape(nombre)}</title>
 <style>body{{font:16px system-ui;margin:20px;color:#222;background:#fff}}section{{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}}
 img,svg{{width:100%;height:auto}}.mal,.dudoso{{color:#c00}}.dudoso *{{fill:#c00;stroke:#c00}}</style>
-<h1>{html.escape(nombre)}</h1><p>A la izquierda, tu foto; a la derecha, lo que se ha leído. En rojo, los compases que no cuadran.
+<h1>{html.escape(nombre)}</h1><p>A la izquierda, tu página; a la derecha, lo que se ha leído. En rojo, los compases que no cuadran.
 <b>Compara también los negros:</b> si una nota está mal leída pero dura lo mismo, no sale en rojo. Las digitaciones no se leen.
 Corrige en MuseScore el archivo «{html.escape(nombre)}.musicxml».</p>{''.join(trozos)}</html>""", encoding="utf-8")
 
 
 # ---------- Lectura ----------
 
-def leer_pieza(nombre, salida, fotos, registro):
-    from PIL import Image, ImageOps
-
+def leer_pieza(nombre, salida, hojas, registro):
     from homr import main as homr
     from homr.music_xml_generator import XmlGeneratorArguments, last_time_signatures
     from homr.relieur import process_concat
@@ -160,15 +209,15 @@ def leer_pieza(nombre, salida, fotos, registro):
     ajustes = homr.ProcessingConfig(False, False, False, False, -1, False, False, False, False)
     paginas, xmls, tiempos, total = [], [], None, 0
     with tempfile.TemporaryDirectory() as tmp:
-        for n, foto in enumerate(fotos, 1):
-            print(f"  Página {n} de {len(fotos)} ({foto.name})… ", end="", flush=True)
-            pagina = {"foto": foto.name, "raiz": None, "error": "", "desde": total, "dudosos": {}, "mini": ""}
+        for n, (ruta, numero) in enumerate(hojas, 1):
+            etiqueta = ruta.name if numero is None else f"{ruta.name}, página {numero}"
+            print(f"  Página {n} de {len(hojas)} ({etiqueta})… ", end="", flush=True)
+            pagina = {"foto": etiqueta, "raiz": None, "error": "", "desde": total, "dudosos": {}, "mini": ""}
             paginas.append(pagina)
             try:
                 copia = Path(tmp) / f"p{n:03}.png"
-                with Image.open(foto) as im:
-                    im = ImageOps.exif_transpose(im).convert("RGB")
-                    im.save(copia, compress_level=1)
+                im = abrir_pagina(ruta, numero)
+                im.save(copia, compress_level=1)
                 pagina["mini"] = miniatura(copia)
                 with contextlib.redirect_stderr(registro):
                     xml = homr.process_image(str(copia), ajustes, XmlGeneratorArguments(), tiempos)
@@ -201,17 +250,27 @@ def leer_pieza(nombre, salida, fotos, registro):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Convierte fotos de partituras en MusicXML.")
-    ap.add_argument("carpeta", nargs="?", help="carpeta con una subcarpeta de fotos por pieza")
+    ap = argparse.ArgumentParser(description="Convierte fotos o PDF de partituras en MusicXML.")
+    ap.add_argument("carpeta", nargs="?", help="carpeta con una subcarpeta de fotos o un PDF por pieza, o un solo PDF")
+    ap.add_argument("--paginas", type=rango_paginas, metavar="4-6", help="solo estas páginas del PDF")
+    ap.add_argument("--nombre", help="nombre de la pieza, al leer un solo PDF")
     ap.add_argument("--repetir", action="store_true", help="vuelve a leer las piezas ya hechas y borra tus correcciones")
     args = ap.parse_args()
-    texto = args.carpeta or input("Arrastra aquí la carpeta con las fotos y pulsa Intro: ")
+    texto = args.carpeta or input("Arrastra aquí la carpeta o el PDF y pulsa Intro: ")
     carpeta = Path(texto.strip().strip("'\"")).expanduser().resolve()
-    if not carpeta.is_dir():
-        sys.exit(f"No encuentro la carpeta: {carpeta}")
-    piezas = buscar_piezas(carpeta)
+    if carpeta.is_file() and carpeta.suffix.lower() == ".pdf":
+        pdf, carpeta = carpeta, carpeta.parent
+        tramo = f" (pág. {args.paginas[0]}-{args.paginas[1]})" if args.paginas else ""
+        nombre = re.sub(r'[\\/:*?"<>|]', "-", args.nombre or pdf.stem + tramo)
+        piezas = [(nombre, carpeta, paginas_pdf(pdf, args.paginas))]
+    elif args.paginas or args.nombre:
+        sys.exit("--paginas y --nombre solo valen al pasar un PDF.")
+    elif carpeta.is_dir():
+        piezas = buscar_piezas(carpeta)
+    else:
+        sys.exit(f"No encuentro ni una carpeta ni un PDF en: {carpeta}")
     if not piezas:
-        sys.exit(f"No hay fotos (jpg, png, webp o heic) en {carpeta} ni en sus subcarpetas.")
+        sys.exit(f"No hay fotos (jpg, png, webp o heic) ni PDF en {carpeta} ni en sus subcarpetas.")
 
     print("Preparando el lector (la primera vez descarga unos 200 MB)…", flush=True)
     from homr.main import download_weights
@@ -222,11 +281,11 @@ def main():
     with tempfile.TemporaryFile("w+", encoding="utf-8") as registro:
         with contextlib.redirect_stderr(registro):
             download_weights(False, False, False)
-        for nombre, salida, fotos in piezas:
+        for nombre, salida, hojas in piezas:
             print(f"\n{nombre}")
             if (salida / f"{nombre}.musicxml").exists() and not args.repetir:
                 print("  Ya estaba hecha, no la toco (para volver a leerla: --repetir).")
-            elif not leer_pieza(nombre, salida, fotos, registro):
+            elif not leer_pieza(nombre, salida, hojas, registro):
                 problemas.append(nombre)
     print(f"\nTerminado. Resultados en: {carpeta}")
     print("Abre cada «… - revisar.html» y compáralo con el libro antes de importar la pieza en Afina.")
