@@ -124,6 +124,7 @@
           <option value="escala2">Escala de La mayor · 2 octavas</option>
           <option value="aire">Cuerdas al aire</option>
           <option value="custom">Mis notas…</option>
+          <optgroup label="Mis partituras" id="myPieces"></optgroup>
         </select>
       </label>
       <label>Exigencia
@@ -147,6 +148,21 @@
         <textarea id="customNotes" spellcheck="false">La4 Si4 Do#5 Re5 Mi5 Re5 Do#5 Si4 La4</textarea>
       </label>
     </div>
+    <div id="partBox" class="hidden" style="margin-top: 10px">
+      <label>Esta partitura tiene varias partes. ¿Cuál tocas?
+        <select id="partSel"></select>
+      </label>
+      <div class="row" style="margin-top: 8px">
+        <button class="primary" id="partOk">Añadir esta parte</button>
+        <button id="partCancel">Cancelar</button>
+      </div>
+    </div>
+    <div class="row" style="margin-top: 12px">
+      <button id="importBtn">🎼 Añadir partitura (MusicXML)</button>
+      <button id="delPieceBtn" class="hidden">Quitar esta partitura</button>
+      <input type="file" id="xmlFile" class="hidden">
+    </div>
+    <p class="muted" id="importMsg" role="status" style="margin: 8px 0 0"></p>
     <div class="row" style="margin-top: 12px">
       <button class="primary big" id="startBtn">▶ Empezar</button>
       <button id="tuneBtn">🎻 Afinar las cuerdas</button>
@@ -283,6 +299,77 @@
     return { notes, bad };
   }
 
+  // ---------- Partituras (MusicXML) ----------
+  const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  const ES12 = ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'];
+
+  // Un .mxl es un zip con el MusicXML dentro. Devuelve el texto del MusicXML.
+  async function readScoreFile(file) {
+    const data = new Uint8Array(await file.arrayBuffer());
+    if (data[0] !== 0x50 || data[1] !== 0x4b) {
+      const utf16 = (data[0] === 0xff && data[1] === 0xfe) || (data[0] === 0xfe && data[1] === 0xff);
+      return new TextDecoder(utf16 ? (data[0] === 0xff ? 'utf-16le' : 'utf-16be') : 'utf-8').decode(data);
+    }
+    const v = new DataView(data.buffer);
+    let end = data.length - 22;
+    while (end >= 0 && v.getUint32(end, true) !== 0x06054b50) end--;
+    if (end < 0) throw new Error('zip');
+    const files = new Map();
+    let at = v.getUint32(end + 16, true);
+    for (let n = v.getUint16(end + 10, true); n > 0; n--) {
+      const nameLen = v.getUint16(at + 28, true);
+      const name = new TextDecoder().decode(data.subarray(at + 46, at + 46 + nameLen));
+      files.set(name, { method: v.getUint16(at + 10, true), size: v.getUint32(at + 20, true), local: v.getUint32(at + 42, true) });
+      at += 46 + nameLen + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
+    }
+    const read = async ({ method, size, local }) => {
+      const from = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+      const raw = new Blob([data.subarray(from, from + size)]);
+      return new Response(method === 0 ? raw : raw.stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    };
+    const box = files.get('META-INF/container.xml');
+    const main = box && new DOMParser().parseFromString(await read(box), 'text/xml').querySelector('rootfile')?.getAttribute('full-path');
+    const name = files.has(main) ? main : [...files.keys()].find((f) => /\.(musicxml|xml)$/i.test(f) && !f.startsWith('META-INF'));
+    if (!name) throw new Error('zip');
+    return read(files.get(name));
+  }
+
+  // Devuelve { title, parts: [{ name, text }] }, con las notas en el mismo formato que «Mis notas».
+  // Se saltan los silencios y las notas de adorno; una ligadura de unión es una sola nota
+  // y en las dobles cuerdas se queda la nota más aguda, porque el micro oye una sola.
+  function parseScore(xml) {
+    const doc = new DOMParser().parseFromString(xml, 'text/xml');
+    const child = (el, tag) => [...el.children].find((c) => c.tagName === tag);
+    const text = (el, tag) => (el && child(el, tag)?.textContent.trim()) || '';
+    if (doc.querySelector('parsererror') || doc.documentElement.tagName !== 'score-partwise') throw new Error('formato');
+    const title = doc.querySelector('work-title')?.textContent.trim() || doc.querySelector('movement-title')?.textContent.trim() || '';
+    const parts = [...doc.documentElement.children].filter((p) => p.tagName === 'part').map((part, i) => {
+      const info = [...doc.querySelectorAll('score-part')].find((p) => p.id === part.id);
+      const notes = [];
+      let voice = null;
+      [...part.querySelectorAll('note')].forEach((n) => {
+        const pitch = child(n, 'pitch');
+        if (!pitch || child(n, 'grace') || child(n, 'cue')) return;
+        const v = text(n, 'voice') + '/' + text(n, 'staff');
+        voice ??= v;
+        if (v !== voice) return;
+        const alter = Math.round(parseFloat(text(pitch, 'alter')) || 0);
+        const step = STEP[text(pitch, 'step')];
+        const midi = (parseInt(text(pitch, 'octave'), 10) + 1) * 12 + step + alter;
+        const tok = Math.abs(alter) <= 1
+          ? SOLFA[step] + (alter === 1 ? '#' : alter === -1 ? 'b' : '') + text(pitch, 'octave')
+          : ES12[midi % 12] + (Math.floor(midi / 12) - 1);
+        const tied = [...n.children].some((c) => c.tagName === 'tie' && c.getAttribute('type') === 'stop');
+        const last = notes[notes.length - 1];
+        if (child(n, 'chord') && last) {
+          if (midi > last.midi) Object.assign(last, { midi, tok });
+        } else if (!(tied && last && last.midi === midi)) notes.push({ midi, tok });
+      });
+      return { name: text(info, 'part-name') || `Parte ${i + 1}`, text: notes.map((n) => n.tok).join(' ') };
+    }).filter((p) => p.text);
+    return { title, parts };
+  }
+
   const midiToFreq = (midi, ref) => ref * Math.pow(2, (midi - 69) / 12);
   const freqToMidi = (f, ref) => 69 + 12 * Math.log2(f / ref);
 
@@ -406,15 +493,84 @@
     get(k, d) { try { const v = localStorage.getItem('violin.' + k); return v === null ? d : v; } catch { return d; } },
     set(k, v) { try { localStorage.setItem('violin.' + k, v); } catch {} },
   };
+  let pieces = [];
+  try { pieces = JSON.parse(store.get('pieces', '[]')); } catch {}
+  function renderPieces() {
+    $('myPieces').replaceChildren(...pieces.map((p) => new Option(p.name, 'p:' + p.id)));
+    $('myPieces').hidden = !pieces.length;
+  }
+  renderPieces();
   ['song', 'tol', 'ref', 'drone'].forEach((k) => { const v = store.get(k, null); if (v !== null) $(k).value = v; });
   $('customNotes').value = store.get('custom', $('customNotes').value);
   $('speakerMusic').checked = store.get('speaker', '0') === '1';
-  const toggleCustom = () => $('customBox').classList.toggle('hidden', $('song').value !== 'custom');
+  if ($('song').selectedIndex < 0) $('song').value = 'estrellita';
+  const toggleCustom = () => {
+    $('customBox').classList.toggle('hidden', $('song').value !== 'custom');
+    $('delPieceBtn').classList.toggle('hidden', !$('song').value.startsWith('p:'));
+  };
   toggleCustom();
   $('song').addEventListener('change', () => { toggleCustom(); store.set('song', $('song').value); });
   ['tol', 'ref', 'drone'].forEach((k) => $(k).addEventListener('change', () => store.set(k, $(k).value)));
   $('customNotes').addEventListener('input', () => store.set('custom', $('customNotes').value));
   $('speakerMusic').addEventListener('change', () => store.set('speaker', $('speakerMusic').checked ? '1' : '0'));
+
+  // ---------- Añadir y quitar partituras ----------
+  let pending = null;
+  // localStorage puede estar lleno: aquí hay que avisar, no callarse como en store.set.
+  function savePieces(list) {
+    try { localStorage.setItem('violin.pieces', JSON.stringify(list)); } catch { return false; }
+    pieces = list;
+    renderPieces();
+    return true;
+  }
+  function selectSong(v) { $('song').value = v; store.set('song', v); toggleCustom(); }
+
+  function addPiece(name, text) {
+    const id = Date.now();
+    $('partBox').classList.add('hidden');
+    pending = null;
+    if (!savePieces([...pieces, { id, name, text }])) {
+      $('importMsg').textContent = 'No queda sitio para guardar la partitura. Quita alguna que ya no uses.';
+      return;
+    }
+    selectSong('p:' + id);
+    $('importMsg').textContent = `«${name}» añadida: ${text.split(' ').length} notas. Se queda solo en este móvil.`;
+  }
+
+  $('importBtn').addEventListener('click', () => $('xmlFile').click());
+  $('xmlFile').addEventListener('change', async () => {
+    const file = $('xmlFile').files[0];
+    $('xmlFile').value = '';
+    if (!file) return;
+    $('partBox').classList.add('hidden');
+    pending = null;
+    let score;
+    try {
+      score = parseScore(await readScoreFile(file));
+    } catch {
+      $('importMsg').textContent = 'No puedo leer ese archivo. Tiene que ser MusicXML (.musicxml, .xml o .mxl).';
+      return;
+    }
+    const name = score.title || file.name.replace(/\.[^.]+$/, '');
+    if (!score.parts.length) { $('importMsg').textContent = 'Esa partitura no tiene notas.'; return; }
+    if (score.parts.length === 1) { addPiece(name, score.parts[0].text); return; }
+    pending = { name, parts: score.parts };
+    $('partSel').replaceChildren(...score.parts.map((p, i) => new Option(`${i + 1}. ${p.name}`, i)));
+    $('importMsg').textContent = '';
+    $('partBox').classList.remove('hidden');
+  });
+  $('partOk').addEventListener('click', () => {
+    const p = pending.parts[$('partSel').value];
+    addPiece(`${pending.name} · ${p.name}`, p.text);
+  });
+  $('partCancel').addEventListener('click', () => { pending = null; $('partBox').classList.add('hidden'); });
+  $('delPieceBtn').addEventListener('click', () => {
+    const p = pieces.find((x) => 'p:' + x.id === $('song').value);
+    if (!p || !confirm(`¿Quitar «${p.name}» de Afina?`)) return;
+    savePieces(pieces.filter((x) => x !== p));
+    selectSong('estrellita');
+    $('importMsg').textContent = `«${p.name}» quitada.`;
+  });
 
   // ---------- Audio ----------
   async function startMic(echo) {
@@ -672,7 +828,9 @@
   // ---------- Juego ----------
   async function start() {
     $('err').textContent = '';
-    const text = $('song').value === 'custom' ? $('customNotes').value : SONGS[$('song').value];
+    const pick = $('song').value;
+    const text = pick === 'custom' ? $('customNotes').value
+      : pick.startsWith('p:') ? pieces.find((p) => 'p:' + p.id === pick).text : SONGS[pick];
     const { notes, bad } = buildSong(text);
     if (bad.length) { $('err').textContent = 'No entiendo estas notas: ' + bad.join(', '); return; }
     if (!notes.length) { $('err').textContent = 'No hay notas.'; return; }
@@ -681,6 +839,9 @@
     tol = parseFloat($('tol').value);
     try {
       if (!stream) await startMic($('speakerMusic').checked || !!$('drone').value);
+      // Solo se buscan notas tan agudas si la pieza las tiene (hasta el Mi7)
+      const top = Math.max(88, ...song.map((n) => n.midi));
+      tauMin = Math.floor(ctx.sampleRate / Math.max(1500, midiToFreq(top + 1, ref)));
     } catch (e) {
       $('err').textContent = 'No se pudo abrir el micrófono: ' + (e.message || e.name);
       return;
@@ -778,7 +939,7 @@
   }
 
   function fingerText(n) {
-    if (!n.fing) return 'fuera de 1ª posición';
+    if (!n.fing) return n.midi > 83 ? 'En la cuerda Mi, sube la mano' : 'Esta nota no está en el violín';
     const s = STRINGS[n.fing.string].name;
     return n.fing.finger === 0 ? `Cuerda ${s} al aire` : `Dedo ${n.fing.finger} en ${s}`;
   }
@@ -786,7 +947,7 @@
   function renderNote() {
     const n = song[idx];
     $('curNote').textContent = n.name;
-    $('curNote').style.color = n.fing ? STRINGS[n.fing.string].color : 'var(--ink)';
+    $('curNote').style.color = n.fing ? STRINGS[n.fing.string].color : n.midi > 83 ? 'var(--mi)' : 'var(--ink)';
     $('curFinger').textContent = fingerText(n);
     $('progressTxt').textContent = `${idx + 1} / ${song.length}`;
     $('meterZone').style.left = (50 - tol) + '%';
@@ -805,10 +966,10 @@
       const isNow = k === upcoming.length - 1;
       for (let s = 0; s < 4; s++) {
         const cell = document.createElement('div');
-        if (n.fing && n.fing.string === s) {
+        if ((n.fing ? n.fing.string : n.midi > 83 ? 3 : -1) === s) {
           cell.className = 'chip' + (isNow ? ' now' : ' later');
           cell.style.background = STRINGS[s].color;
-          cell.innerHTML = `<span class="f">${n.fing.finger}</span><span class="n">${n.name}</span>`;
+          cell.innerHTML = `<span class="f">${n.fing ? n.fing.finger : '↑'}</span><span class="n">${n.name}</span>`;
         } else cell.className = 'empty';
         lanes.appendChild(cell);
       }

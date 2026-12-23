@@ -1,2 +1,8 @@
 node_modules/
 .DS_Store
+
+# Partituras de cada usuario: nunca en el repo
+*.musicxml
+*.mxl
+*.heic
+* - revisar.html
