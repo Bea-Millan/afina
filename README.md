@@ -26,9 +26,9 @@ Los APK firman siempre con la misma clave de depuración (`android/app/debug.key
 
 ## Añadir partituras
 
-En la app, «🎼 Añadir partitura» importa MusicXML (`.musicxml`, `.xml` o `.mxl`). Se guarda solo en el móvil. Se saltan silencios y adornos, las notas ligadas cuentan como una y, en dobles cuerdas, se queda la más aguda.
+En la app, «🎼 Añadir partitura» importa MusicXML (`.musicxml`, `.xml` o `.mxl`). Se guarda solo en el móvil. Se saltan silencios y adornos, y las notas unidas con ligadura cuentan como una. Las notas pequeñas del piano (con el silencio del violín en otra voz) se quitan. En dobles cuerdas se muestran todas las notas y el micro puntúa la que cambia (si cambian varias, la más aguda).
 
-«🔊 Escuchar» toca la pieza elegida con un sonido sintetizado y el ritmo y la velocidad de la partitura (90 negras por minuto si no la dice), con todas las notas de los acordes y sin hacer las repeticiones. Las partituras importadas antes de que existiera el botón no guardaron el ritmo: hay que añadirlas otra vez.
+«🔊 Escuchar» toca la pieza elegida con un sonido sintetizado y el ritmo y la velocidad de la partitura (90 negras por minuto si no la dice), con dobles cuerdas y sin hacer las repeticiones. Los silencios de más de 3 segundos se acortan. Las partituras importadas antes de que existiera el botón no guardaron el ritmo: hay que añadirlas otra vez.
 
 ### De fotos o PDF a MusicXML
 
