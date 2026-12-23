@@ -28,7 +28,7 @@ Los APK firman siempre con la misma clave de depuración (`android/app/debug.key
 
 En la app, «🎼 Añadir partitura» importa MusicXML (`.musicxml`, `.xml` o `.mxl`). Se guarda solo en el móvil. Se saltan silencios y adornos, y las notas unidas con ligadura cuentan como una. Las notas pequeñas del piano (con el silencio del violín en otra voz) se quitan. En dobles cuerdas se muestran todas las notas y el micro puntúa la que cambia (si cambian varias, la más aguda).
 
-«🔊 Escuchar» toca la pieza elegida con un sonido sintetizado y el ritmo y la velocidad de la partitura (90 negras por minuto si no la dice), con dobles cuerdas y sin hacer las repeticiones. Los silencios de más de 3 segundos se acortan. Mientras suena se ven la nota, el dedo y las cuerdas, avanzando con el sonido. Las partituras importadas antes de que existiera el botón no guardaron el ritmo: hay que añadirlas otra vez.
+«🔊 Escuchar» toca la pieza elegida con un sonido sintetizado y el ritmo y la velocidad de la partitura (90 negras por minuto si no la dice), con dobles cuerdas y sin hacer las repeticiones. Los silencios de más de 3 segundos se acortan. Mientras suena se ven la nota, el dedo y las cuerdas, deslizándose con el sonido: cada recuadro mide lo que dura su nota y los silencios son huecos. En el juego de afinar los recuadros miden lo mismo, pero la partitura espera a que la nota esté afinada. Las partituras importadas antes de que existiera el botón no guardaron el ritmo: hay que añadirlas otra vez.
 
 ### De fotos o PDF a MusicXML
 
