@@ -28,6 +28,8 @@ Los APK firman siempre con la misma clave de depuración (`android/app/debug.key
 
 En la app, «🎼 Añadir partitura» importa MusicXML (`.musicxml`, `.xml` o `.mxl`). Se guarda solo en el móvil. Se saltan silencios y adornos, las notas ligadas cuentan como una y, en dobles cuerdas, se queda la más aguda.
 
+«🔊 Escuchar» toca la pieza elegida con un sonido sintetizado y el ritmo y la velocidad de la partitura (90 negras por minuto si no la dice), con todas las notas de los acordes y sin hacer las repeticiones. Las partituras importadas antes de que existiera el botón no guardaron el ritmo: hay que añadirlas otra vez.
+
 ### De fotos o PDF a MusicXML
 
 `herramientas/fotos_a_musicxml.py` lee fotos y PDF en el ordenador, sin subirlos a ningún sitio. Necesita [uv](https://docs.astral.sh/uv/), que instala lo demás. Una subcarpeta por pieza, con las páginas en orden de nombre:

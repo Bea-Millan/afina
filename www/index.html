@@ -165,11 +165,13 @@
     <p class="muted" id="importMsg" role="status" style="margin: 8px 0 0"></p>
     <div class="row" style="margin-top: 12px">
       <button class="primary big" id="startBtn">▶ Empezar</button>
+      <button class="big" id="listenBtn">🔊 Escuchar</button>
       <button id="tuneBtn">🎻 Afinar las cuerdas</button>
       <label style="flex-direction: row; align-items: center; gap: 8px">
         <input type="checkbox" id="speakerMusic"> Suena música por el altavoz
       </label>
     </div>
+    <p class="muted" id="listenMsg" role="status" style="margin: 8px 0 0"></p>
     <p class="muted" id="err" style="margin: 8px 0 0"></p>
   </section>
 
@@ -256,6 +258,8 @@
              'Sol#5 Fa#5 Mi5 Re5 Do#5 Si4 La4 Sol#4 Fa#4 Mi4 Re4 Do#4 Si3 La3',
     aire: 'Sol3 Re4 La4 Mi5 Mi5 La4 Re4 Sol3',
   };
+  // Duración de cada nota en pulsos, solo para escucharlas; sin ritmo, todas duran un pulso.
+  const RHYTHMS = { estrellita: [1, 1, 1, 1, 1, 1, 2] }; // se repite hasta el final
   const PC = { do: 0, re: 2, mi: 4, fa: 5, sol: 7, la: 9, si: 11, c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
   const SOLFA = { 0: 'Do', 2: 'Re', 4: 'Mi', 5: 'Fa', 7: 'Sol', 9: 'La', 11: 'Si' };
   const NAMES12 = ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
@@ -300,6 +304,7 @@
   }
 
   // ---------- Partituras (MusicXML) ----------
+  const LISTEN_BPM = 90; // para escuchar, si la partitura no dice la velocidad
   const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   const ES12 = ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'];
 
@@ -334,7 +339,56 @@
     return read(files.get(name));
   }
 
-  // Devuelve { title, parts: [{ name, text }] }, con las notas en el mismo formato que «Mis notas».
+  // Ritmo de una parte, en negras: qué suena y cuándo, con todas las voces y acordes.
+  // Como en el juego, va de principio a fin sin hacer las repeticiones.
+  function parseRhythm(part) {
+    const num = (el, sel) => parseFloat(el.querySelector(sel)?.textContent);
+    const events = [], tempos = [];
+    let divisions = 1, barStart = 0;
+    [...part.children].filter((m) => m.tagName === 'measure').forEach((bar) => {
+      let at = barStart, barEnd = barStart, noteAt = barStart;
+      [...bar.children].forEach((el) => {
+        const dur = (num(el, 'duration') || 0) / divisions;
+        if (el.tagName === 'attributes') divisions = num(el, 'divisions') || divisions;
+        else if (el.tagName === 'backup') at = Math.max(barStart, at - dur);
+        else if (el.tagName === 'forward') at += dur;
+        else if (el.tagName === 'direction' || el.tagName === 'sound') {
+          const sound = el.tagName === 'sound' ? el : el.querySelector('sound[tempo]');
+          const unit = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25 }[el.querySelector('beat-unit')?.textContent.trim()];
+          const bpm = parseFloat(sound?.getAttribute('tempo')) ||
+            num(el, 'per-minute') * unit * (el.querySelector('beat-unit-dot') ? 1.5 : 1);
+          if (bpm > 0) tempos.push({ at, bpm });
+        } else if (el.tagName === 'note' && !el.querySelector('grace')) {
+          if (!el.querySelector('chord')) { noteAt = at; at += dur; }
+          const pitch = el.querySelector('pitch');
+          if (pitch && dur && !el.querySelector('cue')) {
+            const midi = (num(pitch, 'octave') + 1) * 12 + STEP[pitch.querySelector('step').textContent.trim()] +
+              Math.round(num(pitch, 'alter') || 0);
+            const tied = el.querySelector('tie[type="stop"]') &&
+              events.findLast((e) => e.midi === midi && Math.abs(e.at + e.dur - noteAt) < 0.01);
+            if (tied) tied.dur += dur;
+            else events.push({ at: noteAt, dur, midi });
+          }
+        }
+        barEnd = Math.max(barEnd, at);
+      });
+      barStart = barEnd;
+    });
+    return { events: events.sort((a, b) => a.at - b.at), tempos };
+  }
+
+  // De negras a milisegundos: [[inicio, duración, midi], …], empezando en la primera nota.
+  function toPlay(events, tempos) {
+    const map = [{ at: 0, bpm: tempos[0]?.bpm || LISTEN_BPM }, ...[...tempos].sort((a, b) => a.at - b.at)];
+    const ms = (q) => map.reduce((sum, t, i) => {
+      const end = Math.min(q, map[i + 1]?.at ?? Infinity);
+      return end > t.at ? sum + ((end - t.at) * 60000) / t.bpm : sum;
+    }, 0);
+    const first = events.length ? ms(events[0].at) : 0;
+    return events.map((e) => [Math.round(ms(e.at) - first), Math.round(ms(e.at + e.dur) - ms(e.at)), e.midi]);
+  }
+
+  // Devuelve { title, parts: [{ name, text, play }] }, con las notas en el mismo formato que «Mis notas».
   // Se saltan los silencios y las notas de adorno; una ligadura de unión es una sola nota
   // y en las dobles cuerdas se queda la nota más aguda, porque el micro oye una sola.
   function parseScore(xml) {
@@ -343,7 +397,11 @@
     const text = (el, tag) => (el && child(el, tag)?.textContent.trim()) || '';
     if (doc.querySelector('parsererror') || doc.documentElement.tagName !== 'score-partwise') throw new Error('formato');
     const title = doc.querySelector('work-title')?.textContent.trim() || doc.querySelector('movement-title')?.textContent.trim() || '';
-    const parts = [...doc.documentElement.children].filter((p) => p.tagName === 'part').map((part, i) => {
+    const partEls = [...doc.documentElement.children].filter((p) => p.tagName === 'part');
+    // La velocidad suele venir solo en la primera parte, pero vale para todas.
+    const rhythms = partEls.map(parseRhythm);
+    const tempos = rhythms.find((r) => r.tempos.length)?.tempos || [];
+    const parts = partEls.map((part, i) => {
       const info = [...doc.querySelectorAll('score-part')].find((p) => p.id === part.id);
       const notes = [];
       let voice = null;
@@ -365,7 +423,7 @@
           if (midi > last.midi) Object.assign(last, { midi, tok });
         } else if (!(tied && last && last.midi === midi)) notes.push({ midi, tok });
       });
-      return { name: text(info, 'part-name') || `Parte ${i + 1}`, text: notes.map((n) => n.tok).join(' ') };
+      return { name: text(info, 'part-name') || `Parte ${i + 1}`, text: notes.map((n) => n.tok).join(' '), play: toPlay(rhythms[i].events, tempos) };
     }).filter((p) => p.text);
     return { title, parts };
   }
@@ -509,7 +567,7 @@
     $('delPieceBtn').classList.toggle('hidden', !$('song').value.startsWith('p:'));
   };
   toggleCustom();
-  $('song').addEventListener('change', () => { toggleCustom(); store.set('song', $('song').value); });
+  $('song').addEventListener('change', () => selectSong($('song').value));
   ['tol', 'ref', 'drone'].forEach((k) => $(k).addEventListener('change', () => store.set(k, $(k).value)));
   $('customNotes').addEventListener('input', () => store.set('custom', $('customNotes').value));
   $('speakerMusic').addEventListener('change', () => store.set('speaker', $('speakerMusic').checked ? '1' : '0'));
@@ -523,13 +581,13 @@
     renderPieces();
     return true;
   }
-  function selectSong(v) { $('song').value = v; store.set('song', v); toggleCustom(); }
+  function selectSong(v) { stopListening(); $('listenMsg').textContent = ''; $('song').value = v; store.set('song', v); toggleCustom(); }
 
-  function addPiece(name, text) {
+  function addPiece(name, text, play) {
     const id = Date.now();
     $('partBox').classList.add('hidden');
     pending = null;
-    if (!savePieces([...pieces, { id, name, text }])) {
+    if (!savePieces([...pieces, { id, name, text, play }])) {
       $('importMsg').textContent = 'No queda sitio para guardar la partitura. Quita alguna que ya no uses.';
       return;
     }
@@ -553,7 +611,7 @@
     }
     const name = score.title || file.name.replace(/\.[^.]+$/, '');
     if (!score.parts.length) { $('importMsg').textContent = 'Esa partitura no tiene notas.'; return; }
-    if (score.parts.length === 1) { addPiece(name, score.parts[0].text); return; }
+    if (score.parts.length === 1) { addPiece(name, score.parts[0].text, score.parts[0].play); return; }
     pending = { name, parts: score.parts };
     $('partSel').replaceChildren(...score.parts.map((p, i) => new Option(`${i + 1}. ${p.name}`, i)));
     $('importMsg').textContent = '';
@@ -561,7 +619,7 @@
   });
   $('partOk').addEventListener('click', () => {
     const p = pending.parts[$('partSel').value];
-    addPiece(`${pending.name} · ${p.name}`, p.text);
+    addPiece(`${pending.name} · ${p.name}`, p.text, p.play);
   });
   $('partCancel').addEventListener('click', () => { pending = null; $('partBox').classList.add('hidden'); });
   $('delPieceBtn').addEventListener('click', () => {
@@ -669,6 +727,75 @@
     if (song[idx] && ctx) playTone(song[idx].midi, 1.2);
   }
 
+  // ---------- Escuchar la pieza ----------
+  let listening = null;
+
+  function pickedPlay(notes) {
+    const pick = $('song').value;
+    const piece = pieces.find((p) => 'p:' + p.id === pick);
+    if (piece?.play?.length) return piece.play;
+    if (piece) $('listenMsg').textContent = 'Esta partitura se guardó sin el ritmo: suenan todas las notas iguales. Para oírla bien, quítala y vuelve a añadirla.';
+    const beats = RHYTHMS[pick] || [1];
+    let at = 0;
+    return toPlay(notes.map((n, i) => {
+      const dur = beats[i % beats.length];
+      at += dur;
+      return { at: at - dur, dur, midi: n.midi };
+    }), []);
+  }
+
+  function listen() {
+    const notes = pickedNotes();
+    if (!notes) return;
+    acc.pause();
+    $('listenMsg').textContent = '';
+    const play = pickedPlay(notes);
+    ref = parseFloat($('ref').value);
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    ctx.resume();
+    const out = ctx.createGain();
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 2600;
+    lp.connect(out).connect(ctx.destination);
+    const t0 = ctx.currentTime + 0.15;
+    const end = t0 + Math.max(...play.map(([at, dur]) => at + dur)) / 1000 + 0.2;
+    const me = listening = { out, timer: 0, lock: null };
+    let next = 0;
+    // Las notas se programan poco a poco: una pieza larga son cientos de osciladores.
+    const tick = () => {
+      while (next < play.length && t0 + play[next][0] / 1000 < ctx.currentTime + 1) {
+        const [at, dur, midi] = play[next++];
+        const from = Math.max(ctx.currentTime, t0 + at / 1000);
+        const len = Math.max(0.06, (dur / 1000) * 0.94); // un respiro entre nota y nota
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0, from);
+        g.gain.linearRampToValueAtTime(0.16, from + Math.min(0.03, len / 3));
+        g.gain.linearRampToValueAtTime(0.1, from + len * 0.8);
+        g.gain.linearRampToValueAtTime(0, from + len);
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth'; o.frequency.value = midiToFreq(midi, ref);
+        o.connect(g).connect(lp);
+        o.start(from); o.stop(from + len + 0.02);
+      }
+      if (ctx.currentTime > end) stopListening();
+    };
+    me.timer = setInterval(tick, 200);
+    tick();
+    $('listenBtn').textContent = '⏹ Parar';
+    navigator.wakeLock?.request('screen').then((l) => { if (listening === me) me.lock = l; else l.release(); }).catch(() => {});
+  }
+
+  function stopListening() {
+    if (!listening) return;
+    const { out, timer, lock } = listening;
+    listening = null;
+    clearInterval(timer);
+    out.gain.setTargetAtTime(0, ctx.currentTime, 0.015); // sin chasquido
+    setTimeout(() => out.disconnect(), 150);
+    lock?.release().catch(() => {});
+    $('listenBtn').textContent = '🔊 Escuchar';
+  }
+
   // ---------- Afinar las cuerdas ----------
   const TUNE_ORDER = [2, 1, 0, 3]; // La, Re, Sol, Mi
   const TUNE_TOL = 7, TUNE_HOLD_MS = 600;
@@ -726,6 +853,7 @@
   }
 
   function showTuner() {
+    stopListening();
     acc.pause();
     tuned = [false, false, false, false];
     tuneLive(false);
@@ -826,14 +954,22 @@
   }
 
   // ---------- Juego ----------
-  async function start() {
+  // Notas de la pieza elegida, o null (y el aviso en pantalla) si no se pueden leer.
+  function pickedNotes() {
     $('err').textContent = '';
     const pick = $('song').value;
     const text = pick === 'custom' ? $('customNotes').value
       : pick.startsWith('p:') ? pieces.find((p) => 'p:' + p.id === pick).text : SONGS[pick];
     const { notes, bad } = buildSong(text);
-    if (bad.length) { $('err').textContent = 'No entiendo estas notas: ' + bad.join(', '); return; }
-    if (!notes.length) { $('err').textContent = 'No hay notas.'; return; }
+    if (bad.length) { $('err').textContent = 'No entiendo estas notas: ' + bad.join(', '); return null; }
+    if (!notes.length) { $('err').textContent = 'No hay notas.'; return null; }
+    return notes;
+  }
+
+  async function start() {
+    stopListening();
+    const notes = pickedNotes();
+    if (!notes) return;
     song = notes;
     ref = parseFloat($('ref').value);
     tol = parseFloat($('tol').value);
@@ -1092,6 +1228,8 @@
   $('tuneBtn').addEventListener('click', showTuner);
   renderStrings();
   $('startBtn').addEventListener('click', start);
+  $('listenBtn').addEventListener('click', () => (listening ? stopListening() : listen()));
+  $('customNotes').addEventListener('input', stopListening);
   $('stopBtn').addEventListener('click', stop);
   $('skipBtn').addEventListener('click', () => advance(true));
   $('restartBtn').addEventListener('click', reset);
@@ -1118,7 +1256,7 @@
   $('accPlay').addEventListener('click', async () => {
     if (acc.paused) { setPreserve(); await acc.play(); } else acc.pause();
   });
-  acc.addEventListener('play', () => ($('accPlay').textContent = '⏸ Pausa'));
+  acc.addEventListener('play', () => { stopListening(); $('accPlay').textContent = '⏸ Pausa'; });
   acc.addEventListener('pause', () => ($('accPlay').textContent = '▶ Reproducir'));
   acc.addEventListener('timeupdate', () => {
     if (loopA !== null && loopB !== null && acc.currentTime >= loopB) acc.currentTime = loopA;
@@ -1143,6 +1281,7 @@
   });
 
   document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'hidden') stopListening();
     if (document.visibilityState === 'visible' && stream && !wakeLock) {
       try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
     }
