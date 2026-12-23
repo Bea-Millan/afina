@@ -31,12 +31,12 @@
   .hidden { display: none !important; }
 
   /* Nota actual */
-  #current { display: flex; align-items: center; gap: 16px; }
+  #current { display: flex; align-items: center; gap: 16px; min-height: 100px; } /* fijo: que la partitura no salte al cambiar de nota */
   #curNote { font-size: clamp(56px, 16vw, 96px); font-weight: 800; line-height: 1; min-width: 2.2em; }
   #curNote.chord { font-size: clamp(30px, 9vw, 56px); }
   #curFinger { font-size: clamp(20px, 5vw, 28px); font-weight: 700; }
   #curDetected { font-size: 16px; color: var(--muted); margin-top: 4px; }
-  #progressTxt { margin-left: auto; text-align: right; color: var(--muted); font-size: 14px; }
+  #progressTxt { margin-left: auto; white-space: nowrap; text-align: right; color: var(--muted); font-size: 14px; }
 
   /* Medidor */
   #meter, #tMeter { position: relative; height: 56px; margin-top: 14px; }
@@ -64,12 +64,16 @@
   /* Carriles */
   #lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .laneHead { text-align: center; font-weight: 800; padding: 6px 0; border-radius: 10px; font-size: 15px; }
-  .chip { height: 46px; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 8px;
-    color: #0E1020; font-weight: 800; }
-  .chip .f { font-size: 22px; } .chip .n { font-size: 14px; font-weight: 600; }
-  .chip.now { outline: 3px solid #fff; box-shadow: 0 0 22px rgba(255,255,255,.25); }
-  .chip.later { opacity: .55; }
-  .empty { height: 46px; }
+  /* La partitura baja hacia los nombres de las cuerdas; el borde de abajo es «ahora». */
+  #road { position: relative; height: 312px; overflow: hidden; margin-bottom: 6px; border-bottom: 3px solid #fff;
+    background: repeating-linear-gradient(90deg, var(--panel2) 0 calc((100% - 18px) / 4), transparent 0 calc((100% + 6px) / 4)); }
+  .listening #road { height: max(312px, calc(100vh - 330px)); }
+  .chip { position: absolute; top: 0; border-radius: 10px; width: calc((100% - 18px) / 4); color: #0E1020; font-weight: 800; opacity: .6; }
+  .chip.now { opacity: 1; box-shadow: inset 0 0 0 3px #fff; }
+  .chip .lab { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .chip .n { font-weight: 600; }
+  .rest { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(14,16,32,.6); border: 1px dashed #4A5180; border-radius: 10px; color: var(--muted); font-size: 14px; }
 
   /* Resumen */
   table { width: 100%; border-collapse: collapse; font-size: 15px; }
@@ -174,7 +178,6 @@
         <input type="checkbox" id="speakerMusic"> Suena música por el altavoz
       </label>
     </div>
-    <p class="muted" id="listenMsg" role="status" style="margin: 8px 0 0"></p>
     <p class="muted" id="err" style="margin: 8px 0 0"></p>
   </section>
 
@@ -186,7 +189,7 @@
       </div>
       <div>
         <div id="curFinger">–</div>
-        <div id="curDetected">&nbsp;</div>
+        <div id="curDetected" class="micOnly">&nbsp;</div>
       </div>
       <div id="progressTxt">0 / 0</div>
     </div>
@@ -209,6 +212,7 @@
   </section>
 
   <section class="panel hidden" id="lanesPanel">
+    <div id="road" aria-hidden="true"></div>
     <div id="lanes"></div>
   </section>
 
@@ -677,7 +681,7 @@
     renderPieces();
     return true;
   }
-  function selectSong(v) { stopListening(); $('listenMsg').textContent = ''; $('song').value = v; store.set('song', v); toggleCustom(); }
+  function selectSong(v) { stopListening(); $('song').value = v; store.set('song', v); toggleCustom(); }
 
   function addPiece(name, { text, cues, play }) {
     const id = Date.now();
@@ -831,13 +835,13 @@
   }
 
   // ---------- Escuchar la pieza ----------
+  const LEAD_S = 1; // las notas se ven venir antes de que empiece a sonar
   let listening = null;
 
   function pickedPlay(notes) {
     const pick = $('song').value;
     const piece = pieces.find((p) => 'p:' + p.id === pick);
     if (piece?.play?.length) return piece.play;
-    if (piece) $('listenMsg').textContent = 'Esta partitura se guardó sin el ritmo: suenan todas las notas iguales. Para oírla bien, vuelve a añadirla.';
     const beats = RHYTHMS[pick] || [1];
     let at = 0;
     return toPlay(notes.flatMap((n, i) => {
@@ -865,7 +869,6 @@
     const notes = pickedNotes();
     if (!notes) return;
     acc.pause();
-    $('listenMsg').textContent = '';
     const play = pickedPlay(notes);
     ref = parseFloat($('ref').value);
     ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
@@ -874,26 +877,30 @@
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass'; lp.frequency.value = 2600;
     lp.connect(out).connect(ctx.destination);
-    const t0 = ctx.currentTime + 0.15;
+    const t0 = ctx.currentTime + LEAD_S;
     const end = t0 + Math.max(...play.map(([at, dur]) => at + dur)) / 1000 + 0.2;
     const me = listening = { out, timer: 0, raf: 0, lock: null };
 
-    // Se ven las mismas notas y cuerdas que en el juego, al paso del sonido.
     const steps = followPlay(notes, play);
-    let step = 0;
+    let step = 0, skew = null;
     song = notes; idx = 0; prevMidi = null;
-    const draw = () => { renderNote(); renderLanes(); };
     const follow = () => {
       me.raf = requestAnimationFrame(follow);
-      const ms = (ctx.currentTime - (ctx.outputLatency || 0) - t0) * 1000;
+      // El reloj del audio avanza a saltitos: se sigue con el de la pantalla, corrigiéndolo poco a poco.
+      const now = performance.now();
+      const real = (ctx.currentTime - (ctx.outputLatency || 0) - t0) * 1000 - now;
+      skew = skew === null || Math.abs(real - skew) > 80 ? real : skew + (real - skew) * 0.05;
+      const ms = now + skew;
       while (step + 1 < steps.length && steps[step + 1][0] <= ms) step++;
-      if (steps[step][1] !== idx) { idx = steps[step][1]; draw(); }
+      if (steps[step][1] !== idx) { idx = steps[step][1]; renderNote(); }
+      drawRoad(ms);
     };
     $('curDetected').innerHTML = '&nbsp;';
-    $('game').classList.add('listening');
+    ['game', 'lanesPanel'].forEach((id) => $(id).classList.add('listening'));
     $('setup').classList.add('hidden');
     ['game', 'lanesPanel'].forEach((id) => $(id).classList.remove('hidden'));
-    draw();
+    buildRoad(notes, play);
+    renderNote();
     follow();
     scrollTo(0, 0);
 
@@ -930,8 +937,7 @@
     out.gain.setTargetAtTime(0, ctx.currentTime, 0.015); // sin chasquido
     setTimeout(() => out.disconnect(), 150);
     lock?.release().catch(() => {});
-    $('game').classList.remove('listening');
-    ['game', 'lanesPanel'].forEach((id) => $(id).classList.add('hidden'));
+    ['game', 'lanesPanel'].forEach((id) => { $(id).classList.remove('listening'); $(id).classList.add('hidden'); });
     $('setup').classList.remove('hidden');
   }
 
@@ -1123,11 +1129,12 @@
     }
     startDrone(parseInt($('drone').value, 10) || 0);
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
-    reset();
     $('setup').classList.add('hidden');
     $('summary').classList.add('hidden');
     $('game').classList.remove('hidden');
     $('lanesPanel').classList.remove('hidden');
+    buildRoad(song, pickedPlay(song));
+    reset();
     loop();
   }
 
@@ -1137,11 +1144,12 @@
     clearHold();
     noteStart = performance.now();
     song.forEach((n) => { n.readings = []; n.time = 0; });
-    renderNote(); renderLanes();
+    renderNote(); glideToNote();
   }
 
   function stop() {
     stopMic();
+    cancelAnimationFrame(glideRaf);
     $('game').classList.add('hidden');
     $('lanesPanel').classList.add('hidden');
     $('setup').classList.remove('hidden');
@@ -1183,7 +1191,7 @@
       needReattack = false;
       heldMs = now - bowAt; lastInTune = now;
     }
-    renderNote(); renderLanes();
+    renderNote(); glideToNote();
   }
 
   function finish() {
@@ -1238,31 +1246,128 @@
     else setHint(prevMidi === null ? 'Toca la nota' : `${bravo}Ahora toca ${n.name}`, null);
   }
 
-  function renderLanes() {
-    const lanes = $('lanes');
-    lanes.innerHTML = '';
-    const upcoming = song.slice(idx, idx + 6).reverse();
-    upcoming.forEach((n, k) => {
-      const isNow = k === upcoming.length - 1;
-      for (let s = 0; s < 4; s++) {
-        const cell = document.createElement('div');
-        const here = n.all.find((x) => (x.fing ? x.fing.string : x.midi > 83 ? 3 : -1) === s);
-        if (here) {
-          cell.className = 'chip' + (isNow ? ' now' : ' later');
-          cell.style.background = STRINGS[s].color;
-          cell.innerHTML = `<span class="f">${here.fing ? here.fing.finger : '↑'}</span><span class="n">${here.name}</span>`;
-        } else cell.className = 'empty';
-        lanes.appendChild(cell);
-      }
+  // ---------- La partitura que se desliza ----------
+  // Cada recuadro mide lo que dura su nota y los silencios son huecos con su tamaño.
+  const GLIDE_MS = 300;
+  let road = null, glideRaf = 0;
+
+  STRINGS.forEach((s) => {
+    const h = document.createElement('div');
+    h.className = 'laneHead';
+    h.style.background = s.color; h.style.color = '#0E1020';
+    h.textContent = s.name.toUpperCase();
+    $('lanes').appendChild(h);
+  });
+
+  function buildRoad(notes, play) {
+    cancelAnimationFrame(glideRaf);
+    const steps = followPlay(notes, play);
+    const noteAt = new Map(steps);
+    const starts = [];
+    steps.forEach(([at, i]) => { starts[i] ??= at; });
+    const events = play.map(([at, dur, midi]) => {
+      const n = notes[noteAt.get(at)].all.find((x) => x.midi === midi);
+      return { at, end: at + dur, midi, name: n?.name || NAMES12[midi % 12], fing: n ? n.fing : fingering(midi) };
     });
-    STRINGS.forEach((s) => {
-      const h = document.createElement('div');
-      h.className = 'laneHead';
-      h.style.background = s.color; h.style.color = '#0E1020';
-      h.textContent = s.name.toUpperCase();
-      lanes.appendChild(h);
+    // Notas que no tienen un sonido propio (ligaduras raras): se reparten el hueco hasta la siguiente.
+    const songEnd = Math.max(...events.map((e) => e.end));
+    notes.forEach((n, i) => {
+      if (starts[i] !== undefined) return;
+      let j = i;
+      while (j < notes.length && starts[j] === undefined) j++;
+      const from = starts[i - 1] ?? 0, step = ((starts[j] ?? songEnd) - from) / (j - i + 1);
+      starts[i] = from + step;
+      n.all.forEach((x) => events.push({ at: starts[i], end: starts[i] + step, midi: x.midi, name: x.name, fing: x.fing }));
     });
+    events.sort((x, y) => x.at - y.at);
+
+    const items = [];
+    const lastIn = [];
+    let soundEnd = 0;
+    events.forEach((e) => {
+      if (e.at - soundEnd >= 150) items.push({ at: soundEnd, end: e.at, rest: true });
+      soundEnd = Math.max(soundEnd, e.end);
+      const lane = e.fing ? e.fing.string : e.midi > 83 ? 3 : -1;
+      if (lane < 0) return;
+      const before = lastIn[lane];
+      if (before && before.at < e.at) before.end = Math.min(before.end, e.at); // en una cuerda, una nota cada vez
+      items.push(lastIn[lane] = { ...e, lane });
+    });
+
+    // La escala se elige para que quepan los números en las notas cortas de la pieza.
+    const durs = play.map((x) => x[1]).sort((x, y) => x - y);
+    const scale = Math.max(0.07, Math.min(0.2, 28 / durs[Math.floor(durs.length / 10)]));
+    $('road').replaceChildren();
+    road = { items, starts, scale, pos: starts[0], longest: Math.max(...items.map((x) => x.end - x.at), 0), height: $('road').clientHeight };
   }
+
+  function makeItem(it) {
+    const el = document.createElement('div');
+    const h = Math.max(10, (it.end - it.at) * road.scale - 3);
+    el.style.height = h + 'px';
+    if (it.rest) {
+      el.className = 'rest';
+      if (h >= 20) el.textContent = 'silencio';
+    } else {
+      el.className = 'chip';
+      el.style.background = STRINGS[it.lane].color;
+      el.style.left = `calc((100% + 6px) / 4 * ${it.lane})`;
+      if (h < 24) el.style.borderRadius = '5px';
+      const lab = document.createElement('div'), f = document.createElement('span'), n = document.createElement('span');
+      lab.className = 'lab'; f.className = 'f'; n.className = 'n';
+      f.textContent = it.fing ? it.fing.finger : '↑';
+      n.textContent = it.name;
+      const labH = Math.min(h, 44);
+      lab.style.height = lab.style.lineHeight = labH + 'px';
+      f.style.fontSize = Math.min(22, labH * 0.9) + 'px';
+      n.style.fontSize = Math.min(14, labH * 0.8) + 'px';
+      lab.append(f, n);
+      el.appendChild(lab);
+      it.lab = lab; it.slack = h - labH;
+    }
+    it.h = h;
+    $('road').appendChild(el);
+    return el;
+  }
+
+  // Dibuja la partitura en el milisegundo pos; now es el momento que se resalta.
+  function drawRoad(pos, now = pos) {
+    const { items, scale, height, longest } = road;
+    road.pos = pos;
+    const top = pos + height / scale;
+    for (const it of items) {
+      if (it.at > top && !it.el) { if (it.at > top + longest) break; continue; }
+      if (it.at > top || it.end <= pos) {
+        if (it.el) { it.el.remove(); it.el = null; }
+        continue;
+      }
+      it.el ??= makeItem(it);
+      const bottom = height - (it.at - pos) * scale;
+      it.el.style.transform = `translateY(${bottom - it.h}px)`;
+      if (!it.lab) continue;
+      it.el.classList.toggle('now', it.at <= now + 1 && it.end > now + 1);
+      // El dedo de una nota larga se queda a la vista mientras suena.
+      it.lab.style.transform = `translateY(${-Math.max(0, Math.min(it.slack, bottom - height))}px)`;
+    }
+  }
+
+  // En el juego de afinar no hay reloj: la partitura se desliza hasta la nota que toca y espera.
+  function glideToNote() {
+    cancelAnimationFrame(glideRaf);
+    const from = road.pos, to = road.starts[idx], t0 = performance.now();
+    const ms = to > from && !matchMedia('(prefers-reduced-motion: reduce)').matches ? GLIDE_MS : 0;
+    const frame = () => {
+      const p = ms ? Math.min(1, (performance.now() - t0) / ms) : 1;
+      drawRoad(from + (to - from) * (1 - (1 - p) ** 2), to);
+      if (p < 1) glideRaf = requestAnimationFrame(frame);
+    };
+    frame();
+  }
+  addEventListener('resize', () => {
+    if (!road || $('lanesPanel').classList.contains('hidden')) return;
+    road.height = $('road').clientHeight;
+    drawRoad(road.pos);
+  });
 
   function setHint(text, color) {
     $('hint').textContent = text;
