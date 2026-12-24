@@ -34,6 +34,7 @@
   #current { display: flex; align-items: center; gap: 16px; min-height: 100px; } /* fijo: que la partitura no salte al cambiar de nota */
   #curNote { font-size: clamp(56px, 16vw, 96px); font-weight: 800; line-height: 1; min-width: 2.2em; }
   #curNote.chord { font-size: clamp(30px, 9vw, 56px); }
+  #curNote.ornament { font-size: clamp(38px, 11vw, 64px); }
   #curFinger { font-size: clamp(20px, 5vw, 28px); font-weight: 700; }
   #curDetected { font-size: 16px; color: var(--muted); margin-top: 4px; }
   #progressTxt { margin-left: auto; white-space: nowrap; text-align: right; color: var(--muted); font-size: 14px; }
@@ -149,9 +150,9 @@
         </select>
       </label>
     </div>
-    <p id="oldPiece" class="hidden" role="status" style="margin: 10px 0 0; color: var(--warn)">Esta partitura se añadió con una versión anterior de Afina y puede tener notas del piano o faltarle notas. Añádela otra vez con «🎼 Añadir partitura».</p>
+    <p id="oldPiece" class="hidden" role="status" style="margin: 10px 0 0; color: var(--warn)">Esta partitura se añadió con una versión anterior de Afina y pueden faltarle notas, como las notitas de adorno, o sobrarle las del piano. Añádela otra vez con «🎼 Añadir partitura».</p>
     <div id="customBox" class="hidden" style="margin-top: 10px">
-      <label>Notas separadas por espacios (La4, Do#5, Sib4… o A4, C#5, Bb4…). Dobles cuerdas con +: La4+Mi5
+      <label>Notas separadas por espacios (La4, Do#5, Sib4… o A4, C#5, Bb4…). Dobles cuerdas con +: La4+Mi5. Notitas de adorno entre paréntesis: (Do5)
         <textarea id="customNotes" spellcheck="false">La4 Si4 Do#5 Re5 Mi5 Re5 Do#5 Si4 La4</textarea>
       </label>
     </div>
@@ -320,7 +321,8 @@
     const notes = [];
     const bad = [];
     text.split(/\s+/).filter(Boolean).forEach((tok) => {
-      const ns = tok.split('+').map(parseNote);
+      const ornament = /^\(.+\)$/.test(tok);
+      const ns = (ornament ? tok.slice(1, -1) : tok).split('+').map(parseNote);
       if (ns.includes(null)) { bad.push(tok); return; }
       ns.sort((a, b) => a.midi - b.midi);
       const all = chordFingering(ns);
@@ -329,13 +331,14 @@
       const before = notes.length ? notes[notes.length - 1].all.map((n) => n.midi) : [];
       const fresh = all.filter((n) => !before.includes(n.midi));
       const { midi, fing } = fresh.pop() || all[all.length - 1];
-      notes.push({ midi, fing, name: ns.map((n) => n.name).join('+'), all });
+      notes.push({ midi, fing, name: ns.map((n) => n.name).join('+'), all, ornament });
     });
     return { notes, bad };
   }
 
   // ---------- Partituras (MusicXML) ----------
   const MAX_GAP_MS = 3000;
+  const ORNAMENT_BEATS = 0.17; // lo que dura una notita de adorno al escucharla, en negras
   const LISTEN_BPM = 90; // para escuchar, si la partitura no dice la velocidad
   const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   const ES12 = ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'];
@@ -414,7 +417,8 @@
   // Devuelve { title, parts: [{ name, text, cues, play }] }, con las notas en el mismo formato que
   // «Mis notas» y cues = compases de los que se han quitado notas guía.
   // play = lo mismo con su ritmo, para escucharlo.
-  // Se saltan los silencios y los adornos, y una ligadura de unión es una sola nota.
+  // Se saltan los silencios, y una ligadura de unión es una sola nota.
+  // Las notitas de adorno van entre paréntesis: (Do5).
   function parseScore(xml) {
     const doc = new DOMParser().parseFromString(xml, 'text/xml');
     const child = (el, tag) => [...el.children].find((c) => c.tagName === tag);
@@ -444,13 +448,13 @@
         else if (el.tagName === 'direction' || el.tagName === 'sound') {
           const bpm = readTempo(el);
           if (bpm > 0) tempos.push({ pos, bpm });
-        } else if (el.tagName === 'note' && !child(el, 'grace')) {
+        } else if (el.tagName === 'note') {
           const chord = child(el, 'chord'), pitch = child(el, 'pitch');
           const start = chord && events.length ? events[events.length - 1].start : pos;
           events.push({
             start, end: start + dur, voice: text(el, 'voice'), staff: text(el, 'staff'),
-            rest: !!child(el, 'rest'), cue: !!child(el, 'cue'),
-            tied: [...el.children].some((c) => c.tagName === 'tie' && c.getAttribute('type') === 'stop'),
+            ornament: !!child(el, 'grace'), rest: !!child(el, 'rest'), cue: !!child(el, 'cue'),
+            chord: !!chord, tied: [...el.children].some((c) => c.tagName === 'tie' && c.getAttribute('type') === 'stop'),
             ...(pitch && readPitch(pitch)),
           });
           if (!chord) pos += dur;
@@ -471,7 +475,8 @@
         const beat = (pos) => barStart + pos / divisions;
         marks.forEach((t) => tempos.push({ at: beat(t.pos), bpm: t.bpm }));
         staff ??= all.find((e) => e.tok)?.staff ?? null;
-        const events = all.filter((e) => e.staff === staff);
+        const here = all.filter((e) => e.staff === staff);
+        const events = here.filter((e) => !e.ornament);
         const mine = events.filter((e) => e.tok && !isCue(e, events, marked));
         if (mine.length < events.filter((e) => e.tok).length) cues.push(measure.getAttribute('number'));
         [...mine].sort((a, b) => a.start - b.start).forEach((e) => {
@@ -480,14 +485,47 @@
           if (held) held.dur += dur;
           else if (dur > 0) sounds.push({ at, dur, midi: e.midi });
         });
+
+        // Un adorno va con la nota que le sigue o, si es el final de un trino, con la anterior.
+        // Si esa nota es del piano, el adorno también.
+        const ornaments = [];
+        here.forEach((e, k) => {
+          if (!e.ornament || !e.tok) return;
+          const voice = (x) => !x.ornament && x.voice === e.voice;
+          const owner = here.slice(k).find((x) => voice(x) && x.start === e.start) || here.slice(0, k).findLast((x) => voice(x) && x.end === e.start);
+          if (!mine.includes(owner)) return;
+          const last = ornaments[ornaments.length - 1];
+          if (last && here[k - 1] === last.notes[last.notes.length - 1] && e.chord) last.notes.push(e);
+          else ornaments.push({ at: e.start, before: owner.start === e.start, owner, notes: [e] });
+        });
+        // Al escucharlos, le quitan un poquito de tiempo a su nota.
+        new Set(ornaments.map((o) => o.owner)).forEach((owner) => {
+          [true, false].forEach((before) => {
+            const group = ornaments.filter((o) => o.owner === owner && o.before === before);
+            const edge = beat(before ? owner.start : owner.end);
+            const same = sounds.filter((x) => (before ? Math.abs(x.at - edge) : Math.abs(x.at + x.dur - edge)) < 0.001);
+            if (!group.length || !same.length) return;
+            const step = Math.min(ORNAMENT_BEATS, Math.min(...same.map((x) => x.dur)) / 3 / group.length);
+            const all = step * group.length;
+            same.forEach((x) => { x.dur -= all; if (before) x.at += all; });
+            group.forEach((o, j) => o.notes.forEach((n) => sounds.push({ at: edge + step * j - (before ? 0 : all), dur: step, midi: n.midi })));
+          });
+        });
+        const addOrnaments = (at, before) => ornaments.filter((o) => o.at === at && o.before === before)
+          .forEach((o) => out.push(`(${o.notes.map((n) => n.tok).join('+')})`));
+
         barStart = beat(length);
         [...new Set(mine.map((e) => e.start))].sort((a, b) => a - b).forEach((start) => {
           const chord = new Map(mine.filter((e) => e.start === start).map((e) => [e.midi, e]));
           const notes = [...chord.values()].sort((a, b) => a.midi - b.midi);
+          addOrnaments(start, false);
+          addOrnaments(start, true);
           if (notes.every((n) => n.tied && last.includes(n.midi))) return;
           out.push(notes.map((n) => n.tok).join('+'));
           last = notes.map((n) => n.midi);
         });
+        const starts = new Set(mine.map((e) => e.start));
+        ornaments.filter((o) => !o.before && !starts.has(o.at)).forEach((o) => addOrnaments(o.at, false));
       });
       return { name: text(info, 'part-name') || `Parte ${i + 1}`, text: out.join(' '), cues, sounds, tempos };
     });
@@ -495,7 +533,7 @@
     const tempos = parts.find((p) => p.tempos.length)?.tempos || [];
     return {
       title,
-      parts: parts.filter((p) => p.text).map(({ name, text, cues, sounds }) => ({ name, text, cues, play: toPlay(sounds, tempos) })),
+      parts: parts.filter((p) => p.text).map(({ name, text, cues, sounds }) => ({ name, text, cues, play: toPlay(sounds.sort((a, b) => a.at - b.at), tempos) })),
     };
   }
 
@@ -627,9 +665,11 @@
   // ---------- Estado ----------
   const $ = (id) => document.getElementById(id);
   const HOLD_MS = 400;
+  const ORNAMENT_MS = 90;    // una notita de adorno es rápida: basta con que suene un momento
   const GRACE_MS = 100;      // un fallo más corto que esto pausa la cuenta, no la borra
   const EARLY_BOW_MS = 250;  // cambio de arco un poco antes de los 400 ms: vale para la siguiente
   const RING_MS = 1500;      // tiempo máximo en que la nota anterior puede seguir sonando
+  const PASS_MS = 150;       // la nota principal tiene que sonar esto para dar por pasada su notita
   const WRONG_MS = 200;      // una nota distinta tiene que durar esto para avisar
   let ctx = null, analyser = null, stream = null, buf = null, nsdf = null;
   let tauMin = 0, tauMax = 0, tuneTauMax = 0, rafId = 0, lastFrame = 0;
@@ -638,7 +678,7 @@
   let inTuneSince = null, needReattack = false, quietSince = null;
   let allAnalyser = null, highAnalyser = null, allBuf = null, highBuf = null, spectrum = null, bowDetector = null, audioSeen = 0;
   let heldMs = 0, lastInTune = null, earlyBowAt = null, prevMidi = null, bowSinceNote = false, wrongSince = null;
-  let repeatMs = 0, movedOnSince = null;
+  let passMs = 0, repeatMs = 0, movedOnSince = null;
   let ignoreUntil = 0, noteStart = 0, history = [], stats = [];
   let wakeLock = null;
 
@@ -649,8 +689,9 @@
   };
   let pieces = [];
   try { pieces = JSON.parse(store.get('pieces', '[]')); } catch {}
-  // Las importadas antes de guardar el ritmo pueden traer notas del piano: hay que añadirlas otra vez.
-  const isOld = (p) => !p.play;
+  // Súbelo cuando cambie lo que se saca de una partitura: las anteriores hay que añadirlas otra vez.
+  const PIECE_FORMAT = 2;
+  const isOld = (p) => (p.format || 0) < PIECE_FORMAT;
   function renderPieces() {
     $('myPieces').replaceChildren(...pieces.map((p) => new Option((isOld(p) ? '⚠️ ' : '') + p.name, 'p:' + p.id)));
     $('myPieces').hidden = !pieces.length;
@@ -688,12 +729,13 @@
     const old = pieces.some((p) => p.name === name);
     $('partBox').classList.add('hidden');
     pending = null;
-    if (!savePieces([...pieces.filter((p) => p.name !== name), { id, name, text, play }])) {
+    if (!savePieces([...pieces.filter((p) => p.name !== name), { id, name, text, play, format: PIECE_FORMAT }])) {
       $('importMsg').textContent = 'No queda sitio para guardar la partitura. Quita alguna que ya no uses.';
       return;
     }
     selectSong('p:' + id);
-    $('importMsg').textContent = `«${name}» ${old ? 'actualizada' : 'añadida'}: ${text.split(' ').length} notas`
+    $('importMsg').textContent = `«${name}» ${old ? 'actualizada' : 'añadida'}: ${text.split(' ').filter((t) => t[0] !== '(').length} notas`
+      + (text.includes('(') ? ` y ${text.split('(').length - 1} de adorno` : '')
       + (text.includes('+') ? `, ${text.split(' ').filter((t) => t.includes('+')).length} de ellas en dobles cuerdas` : '') + '.'
       + (cues.length ? ` He quitado las notas del piano de estos compases: ${ranges(cues)}.` : '');
   }
@@ -845,7 +887,7 @@
     const beats = RHYTHMS[pick] || [1];
     let at = 0;
     return toPlay(notes.flatMap((n, i) => {
-      const dur = beats[i % beats.length];
+      const dur = n.ornament ? ORNAMENT_BEATS : beats[i % beats.length];
       at += dur;
       return n.all.map(({ midi }) => ({ at: at - dur, dur, midi }));
     }), []);
@@ -1156,7 +1198,7 @@
   }
 
   function clearHold() {
-    heldMs = 0; lastInTune = null; earlyBowAt = null;
+    heldMs = 0; lastInTune = null; earlyBowAt = null; passMs = 0;
     $('holdBar').style.width = '0';
   }
 
@@ -1200,7 +1242,9 @@
     $('lanesPanel').classList.add('hidden');
     const byName = new Map();
     let quick = 0;
+    const ornaments = [];
     song.forEach((n) => {
+      if (n.ornament) { ornaments.push(n); return; }
       if (!n.skipped && n.time < 2500) quick++;
       const key = n.name + (n.fing ? ' · ' + (n.fing.finger === 0 ? 'al aire ' + STRINGS[n.fing.string].name : 'dedo ' + n.fing.finger + ' en ' + STRINGS[n.fing.string].name) : '');
       const e = byName.get(key) || { key, count: 0, cents: [], time: 0 };
@@ -1211,7 +1255,8 @@
       const mean = e.cents.length ? e.cents.reduce((a, b) => a + b, 0) / e.cents.length : 0;
       return { ...e, mean, avgTime: e.time / e.count };
     }).sort((a, b) => Math.abs(b.mean) - Math.abs(a.mean));
-    $('sumHead').textContent = `${quick} de ${song.length} notas afinadas en menos de 2,5 s. Arriba, las que más se desvían.`;
+    $('sumHead').textContent = `${quick} de ${song.length - ornaments.length} notas afinadas en menos de 2,5 s. Arriba, las que más se desvían.`
+      + (ornaments.length ? ` Notitas de adorno que se han oído: ${ornaments.filter((n) => !n.skipped).length} de ${ornaments.length}.` : '');
     $('sumBody').innerHTML = '';
     rows.forEach((r) => {
       const tr = document.createElement('tr');
@@ -1235,14 +1280,16 @@
     const n = song[idx];
     $('curNote').textContent = n.name;
     $('curNote').classList.toggle('chord', n.all.length > 1);
+    $('curNote').classList.toggle('ornament', n.ornament);
     $('curNote').style.color = n.fing ? STRINGS[n.fing.string].color : n.midi > 83 ? 'var(--mi)' : 'var(--ink)';
-    $('curFinger').textContent = fingerText(n);
+    $('curFinger').textContent = fingerText(n) + (n.ornament ? ' · notita rápida' : '');
     $('progressTxt').textContent = `${idx + 1} / ${song.length}`;
     $('meterZone').style.left = (50 - tol) + '%';
     $('meterZone').style.width = (2 * tol) + '%';
     const again = prevMidi !== null && song[idx - 1].all.map((x) => x.midi).join() === n.all.map((x) => x.midi).join();
     const bravo = song[idx - 1]?.skipped ? '' : '¡Bien! ';
     if (again) setHint(`${bravo}Otra vez ${n.name}: cambia el arco`, null);
+    else if (n.ornament) setHint(`${prevMidi === null ? '' : bravo}Toca la notita ${n.name}, muy corta`, null);
     else setHint(prevMidi === null ? 'Toca la nota' : `${bravo}Ahora toca ${n.name}`, null);
   }
 
@@ -1411,6 +1458,25 @@
     }
     const f = heard ? median(history) : 0;
     const midi = heard ? freqToMidi(f, ref) : 0;
+
+    // Si ya suena la nota principal, la notita ha pasado sin que se oyera: no se queda esperándola.
+    // Con la misma nota antes y después del adorno, solo cuenta si ha habido un cambio de arco.
+    if (target.ornament) {
+      const main = song.findIndex((n, i) => i > idx && !n.ornament);
+      if (main > 0 && (song[main].midi !== prevMidi || bowSinceNote) && song[main].midi !== target.midi) {
+        let g = r.clarity >= 0.85 ? r.freq : 0;
+        if (song[main].all.length > 1) {
+          allAnalyser.getFloatFrequencyData(spectrum);
+          g = findPitch(spectrum, ctx.sampleRate, midiToFreq(song[main].midi, ref));
+        }
+        passMs = g && Math.abs(freqToMidi(g, ref) - song[main].midi) < 0.5 ? passMs + dt : 0;
+        if (passMs >= PASS_MS) {
+          while (idx < main) advance(true);
+          needReattack = false;
+          return;
+        }
+      }
+    }
     const near = (note, cents) => heard && !!note && Math.abs(midi - note.midi) * 100 <= cents;
 
     // Si el cambio de arco entre dos iguales fue tan suave que no se notó, pero la nota
@@ -1463,7 +1529,7 @@
     if (Math.abs(cents) <= tol) {
       if (lastInTune !== null) heldMs += dt;
       lastInTune = now;
-      const p = Math.min(1, heldMs / HOLD_MS);
+      const p = Math.min(1, heldMs / (target.ornament ? ORNAMENT_MS : HOLD_MS));
       $('holdBar').style.width = (p * 100) + '%';
       $('needle').style.background = 'var(--ok)';
       setHint('¡Afinado! Mantén…', 'var(--ok)');
