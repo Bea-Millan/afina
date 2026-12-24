@@ -38,6 +38,10 @@ Las notas de violín de `www/violin` vienen de [VSCO 2 Community Edition](https:
 
 Los símbolos musicales son de la fuente [Bravura](https://github.com/steinbergmedia/bravura), © Steinberg Media Technologies GmbH, con licencia SIL OFL 1.1.
 
+### Los colores
+
+La nota que toca cambia de color y de signo mientras suena: verde ✓ afinada, roja ↑ baja, azul ↓ alta y gris ✕ otra nota. Los mismos colores salen en el medidor y en el resultado del concierto.
+
 ### Concierto
 
 En «🎸 Concierto» las notas bajan solas al ritmo de la partitura, tras cuatro pulsos de cuenta atrás, al 50, 75 o 100 % de la velocidad. Nada se para si una nota falla. Cada una vale si suena desde un poco antes hasta 0,3 s después de su sitio, y se puntúa la afinación mediana según la exigencia elegida. Al final (o al pulsar «Parar») salen las estrellas, el resultado de cada nota y tres cosas que repasar. Las notitas de adorno se ven pero no cuentan, y en dos notas iguales seguidas no se comprueba el cambio de arco. El acompañamiento no va sincronizado.

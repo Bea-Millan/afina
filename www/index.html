@@ -8,7 +8,8 @@
 <style>
   :root {
     --bg: #0E1020; --panel: #171A2E; --panel2: #20243D; --ink: #E8E9F3; --muted: #A3A7C2;
-    --sol: #F2A541; --re: #5BC0EB; --la: #A99BFF; --mi: #F5DD5C; --ok: #5BC0EB; --warn: #F2A541;
+    --sol: #F2A541; --re: #5BC0EB; --la: #A99BFF; --mi: #F5DD5C; --ok: #3DDC84; --warn: #F2A541;
+    --low: #FF5A5F; --high: #4C9BFF; --off: #8A8FA8; /* baja, alta, otra nota */
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--bg); color: var(--ink);
@@ -61,6 +62,7 @@
   #tStrings button.now { opacity: 1; outline: 3px solid #fff; }
   #tStrings button.done { opacity: 1; }
   #tHint { min-height: 2.6em; }
+  #hint { font-size: 20px; line-height: 1.25; min-height: 2.5em; } /* dos líneas: que las notas no salten */
 
   /* Carriles */
   #lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
@@ -81,21 +83,46 @@
   .concert #road { border-bottom-color: var(--panel2); }
   .nowLine { position: absolute; left: 0; right: 0; height: 3px; margin-bottom: -1px; background: #fff; z-index: 1; }
   .chip.hit { opacity: 1; box-shadow: inset 0 0 0 4px #fff, 0 0 14px 2px #fff; }
-  .chip.judged { opacity: 1; }
-  .chip.judged:not(.good) { background: var(--panel2) !important; color: var(--ink); box-shadow: inset 0 0 0 2px var(--warn); }
+  .chip.judged { opacity: 1; box-shadow: none; }
+  .chip.judged.good { background: var(--ok) !important; }
+  .chip.judged.low { background: var(--low) !important; }
+  .chip.judged.high { background: var(--high) !important; }
+  .chip.judged.other, .chip.judged.missed { background: var(--panel2) !important; color: var(--ink); box-shadow: inset 0 0 0 2px var(--off); }
   #conMap { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 6px; }
-  #conMap span { background: var(--panel2); border: 2px solid var(--warn); border-radius: 8px; padding: 4px 6px; font-size: 14px; font-weight: 700; }
+  #conMap span { background: var(--panel2); border: 2px solid var(--off); border-radius: 8px; padding: 4px 6px; font-size: 14px; font-weight: 700; }
   #conMap span.good { background: var(--ok); border-color: var(--ok); color: #0E1020; }
+  #conMap span.low { background: var(--low); border-color: var(--low); color: #0E1020; }
+  #conMap span.high { background: var(--high); border-color: var(--high); color: #0E1020; }
   #conStars { font-size: 40px; line-height: 1; color: var(--mi); letter-spacing: 4px; }
 
   /* La partitura en pentagrama */
   #score { position: relative; height: 340px; overflow-y: auto; background: #FBFAF4; color: #1A1C2B; border-radius: 10px; }
   .listening #score { height: max(312px, calc(100vh - 290px)); }
   #score svg { display: block; }
-  #score .good { color: #0B6FA8; }
-  #score .low, #score .high, #score .other, #score .missed { color: #C2410C; }
+  #score .good { color: #15803D; }
+  #score .low { color: #C81E1E; }
+  #score .high { color: #1D4ED8; }
+  #score .other, #score .missed { color: #6B7280; }
   #score .mark { font: 700 13px system-ui, sans-serif; text-anchor: middle; }
   #scoreNow { fill: #FFC928; opacity: .55; }
+  #scoreSign { font: 800 20px system-ui, sans-serif; text-anchor: middle; }
+
+  /* La nota que suena, del color de cómo va: verde afinada, roja baja, azul alta, gris otra nota. */
+  .chip .lab::before { font-size: 20px; }
+  [data-live] .chip.now { opacity: 1; box-shadow: inset 0 0 0 3px #fff; }
+  [data-live=ok] .chip.now { background: var(--ok) !important; }
+  [data-live=low] .chip.now { background: var(--low) !important; }
+  [data-live=high] .chip.now { background: var(--high) !important; }
+  [data-live=wrong] .chip.now { background: var(--off) !important; }
+  [data-live=ok] .chip.now .lab::before { content: '✓'; }
+  [data-live=low] .chip.now .lab::before { content: '↑'; }
+  [data-live=high] .chip.now .lab::before { content: '↓'; }
+  [data-live=wrong] .chip.now .lab::before { content: '✕'; }
+  [data-live] #scoreNow { opacity: .6; }
+  [data-live=ok] #scoreNow { fill: var(--ok); }
+  [data-live=low] #scoreNow { fill: var(--low); }
+  [data-live=high] #scoreNow { fill: var(--high); }
+  [data-live=wrong] #scoreNow { fill: #B4B8C8; }
   #scoreHead { stroke: #C2410C; stroke-width: 2; }
 
   /* Resumen */
@@ -237,7 +264,7 @@
       <div id="meter" aria-hidden="true">
         <div id="meterTrack"></div><div id="meterZone"></div><div id="meterCenter"></div><div id="needle"></div>
       </div>
-      <div class="scale"><span>Hay que subir</span><span>Afinado</span><span>Hay que bajar</span></div>
+      <div class="scale"><span style="color: var(--low)">↑ Hay que subir</span><span style="color: var(--ok)">Afinado</span><span style="color: var(--high)">↓ Hay que bajar</span></div>
       <div id="hint" role="status" aria-live="polite">Toca la nota</div>
       <div id="hold"><div id="holdBar"></div></div>
     </div>
@@ -1491,6 +1518,7 @@
 
   function renderNote() {
     const n = song[idx];
+    setLive(null, true);
     $('curNote').textContent = n.name;
     $('curNote').classList.toggle('chord', n.all.length > 1);
     $('curNote').classList.toggle('ornament', n.ornament);
@@ -1782,7 +1810,7 @@
       y += l.height + 10;
     });
     $('scorePage').innerHTML = `<svg width="${width}" height="${Math.ceil(y)}" fill="currentColor" stroke="none">
-      <rect id="scoreNow" rx="6" width="0" height="0"/>${html}<line id="scoreHead" visibility="hidden"/></svg>`;
+      <rect id="scoreNow" rx="6" width="0" height="0"/>${html}<text id="scoreSign"/><line id="scoreHead" visibility="hidden"/></svg>`;
     const notes = [];
     $('scorePage').querySelectorAll('[data-i]').forEach((el) => (notes[el.dataset.i] ??= []).push(el));
     score = { bars, width, spots, lines, notes, line: -1 };
@@ -2009,6 +2037,7 @@
     const mark = $('scoreNow');
     mark.setAttribute('x', x - w / 2); mark.setAttribute('y', top);
     mark.setAttribute('width', w); mark.setAttribute('height', height);
+    $('scoreSign').setAttribute('x', x); $('scoreSign').setAttribute('y', top - 1); // encima, sin tapar la nota
     if (!listening && !concert) song.forEach((n, i) => score.notes[i]?.forEach((el) => el.classList.toggle('good', i < idx && !n.skipped)));
     if (k === score.line) return;
     score.line = k;
@@ -2058,6 +2087,21 @@
     road.height = $('road').clientHeight;
     drawRoad(road.pos);
   });
+
+  // Color de la nota que toca: 'ok', 'low', 'high', 'wrong' o null. Para que no parpadee, un cambio
+  // tiene que durar un poco; si el sonido se corta, el color aguanta algo más.
+  const LIVE_MS = 80, LIVE_OFF_MS = 250;
+  let live = null, liveNext = null, liveSince = 0;
+  function setLive(state, instant) {
+    const now = performance.now();
+    if (state !== liveNext) { liveNext = state; liveSince = now; }
+    if (state === live || (!instant && now - liveSince < (state ? LIVE_MS : LIVE_OFF_MS))) return;
+    live = state;
+    if (state) $('lanesPanel').dataset.live = state; else delete $('lanesPanel').dataset.live;
+    const sign = $('scoreSign');
+    if (sign) sign.textContent = { ok: '✓', low: '↑', high: '↓', wrong: '✕' }[state] || '';
+  }
+  const liveOf = (cents) => (Math.abs(cents) <= tol ? 'ok' : cents < 0 ? 'low' : 'high');
 
   function setHint(text, color) {
     $('hint').textContent = text;
@@ -2169,6 +2213,7 @@
     const single = r.clarity >= 0.85 ? r.freq : 0;
     if (open.some((n) => n.all.length > 1)) allAnalyser.getFloatFrequencyData(spectrum);
     const hits = new Set();
+    let state = null;
     open.forEach((n) => {
       const want = midiToFreq(n.midi, ref);
       const f = n.all.length > 1 ? findPitch(spectrum, ctx.sampleRate, want) : single;
@@ -2177,11 +2222,14 @@
         n.hitMs += dt;
         n.readings.push(cents);
         if (Math.abs(cents) <= tol) hits.add(n);
+        if (n === song[idx]) state = liveOf(cents);
       } else if (single && !n.window.around.some((o) => o.all.some((x) => Math.abs(freqToMidi(single, ref) - x.midi) < 1))) {
         // Si lo que suena es la nota de al lado, va a destiempo: no es una nota equivocada.
         n.wrongMs += dt;
+        if (n === song[idx]) state = 'wrong';
       }
     });
+    setLive(state);
     road.items.forEach((it) => { if (it.el && it.lab && !song[it.i].result) it.el.classList.toggle('hit', hits.has(song[it.i])); });
   }
 
@@ -2342,6 +2390,7 @@
       missHold(now);
       if (lastInTune === null) { history = []; $('curDetected').innerHTML = '&nbsp;'; }
       wrongSince = null;
+      setLive(null);
       return;
     }
 
@@ -2358,8 +2407,9 @@
       wrongSince ??= now;
       if (now - wrongSince < WRONG_MS) return;
       $('needle').style.left = (cents > 0 ? 100 : 0) + '%';
-      $('needle').style.background = 'var(--warn)';
+      $('needle').style.background = 'var(--off)';
       setHint(`Esa no es: suena ${detName}`, 'var(--warn)');
+      setLive('wrong');
       return;
     }
 
@@ -2367,6 +2417,7 @@
     target.readings.push(cents);
     const c = Math.max(-50, Math.min(50, cents));
     $('needle').style.left = (50 + c) + '%';
+    setLive(liveOf(cents));
 
     if (Math.abs(cents) <= tol) {
       if (lastInTune !== null) heldMs += dt;
@@ -2378,10 +2429,11 @@
       if (p >= 1) advance(false);
     } else {
       missHold(now);
-      $('needle').style.background = '#fff';
+      const color = cents > 0 ? 'var(--high)' : 'var(--low)';
+      $('needle').style.background = color;
       const open = target.fing && target.fing.finger === 0;
       if (open) setHint(cents > 0 ? 'La cuerda está desafinada: hay que bajarla ↓. Para y afínala' : 'La cuerda está desafinada: hay que subirla ↑. Para y afínala', 'var(--warn)');
-      else setHint(cents > 0 ? 'Baja la nota ↓ · acerca el dedo a la voluta' : 'Sube la nota ↑ · acerca el dedo al puente', null);
+      else setHint(cents > 0 ? 'Baja la nota ↓ · acerca el dedo a la voluta' : 'Sube la nota ↑ · acerca el dedo al puente', color);
     }
   }
 
