@@ -44,3 +44,16 @@ Un PDF suelto dentro de la carpeta cuenta como una pieza.
 Al lado de cada pieza deja el `.musicxml` y un `… - revisar.html` con la foto junto a lo leído. Las notas pequeñas del piano se marcan como notas guía (`<cue/>`), se ven en azul en el informe y Afina las quita. Para reconocerlas compara su tamaño y mira si el violín está en silencio. Una pieza ya hecha se vuelve a leer con `--repetir`. No lee las digitaciones, y una nota mal leída que dure lo mismo no sale marcada: hay que compararlo siempre.
 
 Las fotos y partituras de cada usuario no se suben al repo.
+
+## Quitar el violín de una grabación
+
+`herramientas/quitar_violin.py` separa el violín de una grabación en el ordenador, sin subirla a ningún sitio, y deja el acompañamiento listo para cargarlo en «Acompañamiento»:
+
+```
+uv run quitar_violin.py "Mi grabación.mp3"
+uv run quitar_violin.py "Carpeta con grabaciones"
+```
+
+Guarda al lado `… - acompañamiento.mp3` y `… - violín.mp3`. Usa [BS-RoFormer Strings](https://huggingface.co/Jotapemj/bs-roformer-strings) (MIT), que quita toda la cuerda frotada: sirve con piano, guitarra u órgano, pero con orquesta también se lleva sus violines, violas y chelos. El pizzicato puede quedarse.
+
+Sin tarjeta gráfica cada minuto de música tarda unos 10 minutos o más. Con una NVIDIA, `uv run --no-sources quitar_violin.py …` la aprovecha. `--wav` guarda sin pérdida y `--repetir` rehace lo ya hecho.

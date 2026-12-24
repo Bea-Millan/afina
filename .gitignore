@@ -8,3 +8,10 @@ __pycache__/
 *.heic
 * - revisar.html
 *.pdf
+
+# Grabaciones de cada usuario: nunca en el repo
+* - acompañamiento.*
+* - violín.*
+*.mp3
+*.m4a
+*.flac
