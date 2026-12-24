@@ -28,11 +28,13 @@ Los APK firman siempre con la misma clave de depuración (`android/app/debug.key
 
 En la app, «🎼 Añadir partitura» importa MusicXML (`.musicxml`, `.xml` o `.mxl`). Se guarda solo en el móvil. Se saltan los silencios, las notitas de adorno se piden muy cortas (y no bloquean si no se oyen) y las notas unidas con ligadura cuentan como una. Las notas guía del piano se quitan; si el archivo no las trae marcadas, se toman por piano las que suenan mientras otra voz está en silencio. En dobles cuerdas se muestran todas las notas y el micro puntúa la que cambia (si cambian varias, la más aguda).
 
-«🔊 Escuchar» toca la pieza elegida con un sonido sintetizado y el ritmo y la velocidad de la partitura (90 negras por minuto si no la dice), con dobles cuerdas y sin hacer las repeticiones. Los silencios de más de 3 segundos se acortan. Mientras suena se ven la nota, el dedo y las cuerdas, deslizándose con el sonido: cada recuadro mide lo que dura su nota y los silencios son huecos. En el juego de afinar los recuadros miden lo mismo, pero la partitura espera a que la nota esté afinada. Las partituras importadas antes de que existiera el botón no guardaron el ritmo: hay que añadirlas otra vez.
+«🔊 Escuchar» toca la pieza elegida con notas grabadas de un violín y el ritmo y la velocidad de la partitura (90 negras por minuto si no la dice), con dobles cuerdas y sin hacer las repeticiones. Los silencios de más de 3 segundos se acortan. Mientras suena se ven la nota, el dedo y las cuerdas, deslizándose con el sonido: cada recuadro mide lo que dura su nota y los silencios son huecos. En el juego de afinar los recuadros miden lo mismo, pero la partitura espera a que la nota esté afinada. Las partituras importadas antes de que existiera el botón no guardaron el ritmo: hay que añadirlas otra vez.
 
 ### Las cuerdas o la partitura
 
 En «Qué se ve» se elige entre las cuatro cuerdas, con recuadros que miden lo que dura cada nota, y la partitura en pentagrama. Las dos valen para «Empezar», «Concierto» y «Escuchar». El pentagrama se dibuja en la propia app a partir del MusicXML: notas, silencios, alteraciones, ligaduras, dobles cuerdas, adornos, trinos, staccato y repeticiones (se ven, pero no se hacen). No salen matices, arcos ni digitaciones. Las partituras importadas antes de la versión 14 no guardaron lo necesario: hay que añadirlas otra vez.
+
+Las notas de violín de `www/violin` vienen de [VSCO 2 Community Edition](https://versilian-studios.com/vsco-community/) (Versilian Studios), editadas en [tonejs-instruments](https://github.com/nbrosowsky/tonejs-instruments) (N. P. Brosowsky, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) y aquí recortadas, afinadas e igualadas de volumen.
 
 Los símbolos musicales son de la fuente [Bravura](https://github.com/steinbergmedia/bravura), © Steinberg Media Technologies GmbH, con licencia SIL OFL 1.1.
 
