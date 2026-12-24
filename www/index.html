@@ -88,6 +88,16 @@
   #conMap span.good { background: var(--ok); border-color: var(--ok); color: #0E1020; }
   #conStars { font-size: 40px; line-height: 1; color: var(--mi); letter-spacing: 4px; }
 
+  /* La partitura en pentagrama */
+  #score { position: relative; height: 340px; overflow-y: auto; background: #FBFAF4; color: #1A1C2B; border-radius: 10px; }
+  .listening #score { height: max(312px, calc(100vh - 290px)); }
+  #score svg { display: block; }
+  #score .good { color: #0B6FA8; }
+  #score .low, #score .high, #score .other, #score .missed { color: #C2410C; }
+  #score .mark { font: 700 13px system-ui, sans-serif; text-anchor: middle; }
+  #scoreNow { fill: #FFC928; opacity: .55; }
+  #scoreHead { stroke: #C2410C; stroke-width: 2; }
+
   /* Resumen */
   table { width: 100%; border-collapse: collapse; font-size: 15px; }
   th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #2A2E4A; }
@@ -161,6 +171,12 @@
           <option value="55">Sol grave</option>
         </select>
       </label>
+      <label>Qué se ve
+        <select id="view">
+          <option value="strings">Las cuerdas</option>
+          <option value="score">La partitura</option>
+        </select>
+      </label>
       <label>Velocidad del concierto
         <select id="speed">
           <option value="50">Muy despacio (50 %)</option>
@@ -170,6 +186,7 @@
       </label>
     </div>
     <p id="oldPiece" class="hidden" role="status" style="margin: 10px 0 0; color: var(--warn)">Esta partitura se añadió con una versión anterior de Afina y pueden faltarle notas, como las notitas de adorno, o sobrarle las del piano. Añádela otra vez con «🎼 Añadir partitura».</p>
+    <p id="noScore" class="hidden" role="status" style="margin: 10px 0 0; color: var(--warn)">Para ver esta pieza en la partitura, añádela otra vez con «🎼 Añadir partitura». Mientras tanto se ve con las cuerdas.</p>
     <div id="customBox" class="hidden" style="margin-top: 10px">
       <label>Notas separadas por espacios (La4, Do#5, Sib4… o A4, C#5, Bb4…). Dobles cuerdas con +: La4+Mi5. Notitas de adorno entre paréntesis: (Do5)
         <textarea id="customNotes" spellcheck="false">La4 Si4 Do#5 Re5 Mi5 Re5 Do#5 Si4 La4</textarea>
@@ -236,6 +253,7 @@
   <section class="panel hidden" id="lanesPanel">
     <div id="road" aria-hidden="true"></div>
     <div id="lanes"></div>
+    <div id="score" class="hidden" aria-hidden="true"></div>
   </section>
 
   <!-- Resumen -->
@@ -308,8 +326,10 @@
     aire: 'Sol3 Re4 La4 Mi5 Mi5 La4 Re4 Sol3',
   };
   // Duración de cada nota en pulsos, solo para escucharlas; sin ritmo, todas duran un pulso.
+  const KEYS = { estrellita: 3, escala1: 3, escala2: 3 }; // sostenidos de la armadura
   const RHYTHMS = { estrellita: [1, 1, 1, 1, 1, 1, 2] }; // se repite hasta el final
   const PC = { do: 0, re: 2, mi: 4, fa: 5, sol: 7, la: 9, si: 11, c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
+  const LETTER = { 0: 'C', 2: 'D', 4: 'E', 5: 'F', 7: 'G', 9: 'A', 11: 'B' };
   const SOLFA = { 0: 'Do', 2: 'Re', 4: 'Mi', 5: 'Fa', 7: 'Sol', 9: 'La', 11: 'Si' };
   const NAMES12 = ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
   const STRINGS = [
@@ -329,7 +349,7 @@
     const acc = accChar === '#' || accChar === '♯' ? 1 : accChar === 'b' || accChar === '♭' ? -1 : 0;
     const midi = (parseInt(m[3], 10) + 1) * 12 + base + acc;
     const name = SOLFA[base] + (acc === 1 ? '♯' : acc === -1 ? '♭' : '');
-    return { midi, name };
+    return { midi, name, line: parseInt(m[3], 10) * 7 + 'CDEFGAB'.indexOf(LETTER[base]), alter: acc };
   }
 
   function fingering(midi) {
@@ -452,7 +472,59 @@
     });
   }
 
-  // Devuelve { title, parts: [{ name, text, cues, play }] }, con las notas en el mismo formato que
+  // ---------- Lo que se guarda para dibujar la partitura ----------
+  // Una lista de compases { n, len, k, t, r, it }: número, duración en negras, armadura, compás,
+  // repeticiones y notas. Cada nota: a = cuándo empieza, d = cuánto dura (en negras), y = figura,
+  // o = puntillos, u = grupo irregular (3 = tresillo), p = [[línea, alteración], …], i = qué nota
+  // de la pieza es, c = sigue ligada de la anterior, g = adorno, b = barra, s y e = empieza y acaba
+  // ligadura, m = trino o staccato. Los silencios no se guardan: son los huecos.
+  const TYPES = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125 };
+  const drawPitches = (notes) => notes.map((n) => [n.line, n.alter]).sort((a, b) => a[0] - b[0]);
+
+  // Figura y puntillos de una duración en negras.
+  function figure(d) {
+    for (const y of [4, 2, 1, 0.5, 0.25, 0.125]) {
+      if (Math.abs(d - y) < 0.02) return { y, o: 0 };
+      if (Math.abs(d - y * 1.5) < 0.02) return { y, o: 1 };
+      if (Math.abs(d - (y * 2) / 3) < 0.02) return { y, o: 0, u: 3 };
+    }
+    return { y: [4, 2, 1, 0.5, 0.25].find((y) => y <= d) || 0.125, o: 0 };
+  }
+
+  function drawItem(notes, divisions, nextStart, id) {
+    const n = notes.find((x) => x.beam) || notes[0];
+    const start = n.start, end = Math.min(n.end, nextStart ?? Infinity);
+    const it = { a: start / divisions, d: (end - start) / divisions, p: drawPitches(notes), ...id };
+    const fig = end === n.end && TYPES[n.type] ? { y: TYPES[n.type], o: n.dots, u: n.tuplet } : figure(it.d);
+    it.y = fig.y;
+    if (fig.o) it.o = fig.o;
+    if (fig.u) it.u = fig.u;
+    if (n.beam) it.b = n.beam[0];
+    const sum = (k) => notes.reduce((t, x) => t + x[k], 0);
+    if (sum('slurIn')) it.s = sum('slurIn');
+    if (sum('slurOut')) it.e = sum('slurOut');
+    const mark = notes.map((x) => x.mark).join('')[0];
+    if (mark) it.m = mark;
+    return it;
+  }
+
+  // Las piezas escritas como texto, en compases de 4/4.
+  function scoreFromNotes(notes, beats, k) {
+    const bars = [];
+    let at = 4;
+    notes.forEach((n, i) => {
+      if (at >= 4 - 0.01) { bars.push({ n: String(bars.length + 1), len: 4, it: [], ...(bars.length ? {} : { k, t: [4, 4] }) }); at = 0; }
+      const p = drawPitches(n.all), bar = bars[bars.length - 1];
+      if (n.ornament) { bar.it.push({ g: 1, a: at, i, p }); return; }
+      const d = beats[i % beats.length];
+      bar.it.push({ a: at, d, p, i, ...figure(d) });
+      at += d;
+    });
+    if (bars.length) bars[bars.length - 1].len = at;
+    return bars;
+  }
+
+  // Devuelve { title, parts: [{ name, text, cues, play, score }] }, con las notas en el mismo formato que
   // «Mis notas» y cues = compases de los que se han quitado notas guía.
   // play = lo mismo con su ritmo, para escucharlo.
   // Se saltan los silencios, y una ligadura de unión es una sola nota.
@@ -473,7 +545,7 @@
       const tok = Math.abs(alter) <= 1
         ? SOLFA[step] + (alter === 1 ? '#' : alter === -1 ? 'b' : '') + text(pitch, 'octave')
         : ES12[midi % 12] + (Math.floor(midi / 12) - 1);
-      return { midi, tok };
+      return { midi, tok, line: parseInt(text(pitch, 'octave'), 10) * 7 + 'CDEFGAB'.indexOf(text(pitch, 'step')), alter };
     };
 
     const readMeasure = (measure) => {
@@ -488,11 +560,18 @@
           if (bpm > 0) tempos.push({ pos, bpm });
         } else if (el.tagName === 'note') {
           const chord = child(el, 'chord'), pitch = child(el, 'pitch');
+          const marks = child(el, 'notations'), slurs = [...(marks?.children || [])].filter((c) => c.tagName === 'slur').map((c) => c.getAttribute('type'));
           const start = chord && events.length ? events[events.length - 1].start : pos;
           events.push({
             start, end: start + dur, voice: text(el, 'voice'), staff: text(el, 'staff'),
             ornament: !!child(el, 'grace'), rest: !!child(el, 'rest'), cue: !!child(el, 'cue'),
             chord: !!chord, tied: [...el.children].some((c) => c.tagName === 'tie' && c.getAttribute('type') === 'stop'),
+            // Lo que sigue solo sirve para dibujarla.
+            type: text(el, 'type'), dots: [...el.children].filter((c) => c.tagName === 'dot').length,
+            tuplet: parseInt(text(child(el, 'time-modification'), 'actual-notes'), 10) || 0,
+            beam: [...el.children].find((c) => c.tagName === 'beam' && c.getAttribute('number') === '1')?.textContent.trim(),
+            slurIn: slurs.filter((t) => t === 'start').length, slurOut: slurs.filter((t) => t === 'stop').length,
+            mark: marks?.querySelector('trill-mark') ? 't' : marks?.querySelector('staccato') ? 's' : '',
             ...(pitch && readPitch(pitch)),
           });
           if (!chord) pos += dur;
@@ -504,7 +583,7 @@
 
     const parts = [...doc.documentElement.children].filter((p) => p.tagName === 'part').map((part, i) => {
       const info = [...doc.querySelectorAll('score-part')].find((p) => p.id === part.id);
-      const out = [], cues = [], sounds = [], tempos = [];
+      const out = [], cues = [], sounds = [], tempos = [], bars = [];
       let staff = null, last = [];
       let divisions = 1, barStart = 0; // barStart, en negras
       [...part.children].filter((m) => m.tagName === 'measure').forEach((measure) => {
@@ -549,29 +628,42 @@
             group.forEach((o, j) => o.notes.forEach((n) => sounds.push({ at: edge + step * j - (before ? 0 : all), dur: step, midi: n.midi })));
           });
         });
+        const bar = { n: measure.getAttribute('number'), len: length / divisions, it: [] };
+        const fifths = parseInt(measure.querySelector('key > fifths')?.textContent, 10);
+        const time = ['beats', 'beat-type'].map((t) => parseInt(measure.querySelector(`time > ${t}`)?.textContent, 10));
+        if (!isNaN(fifths)) bar.k = fifths;
+        if (time[0] && time[1]) bar.t = time;
+        const repeats = [...measure.querySelectorAll('barline > repeat')].map((x) => x.getAttribute('direction')[0]).join('');
+        if (repeats) bar.r = repeats;
+        bars.push(bar);
         const addOrnaments = (at, before) => ornaments.filter((o) => o.at === at && o.before === before)
-          .forEach((o) => out.push(`(${o.notes.map((n) => n.tok).join('+')})`));
+          .forEach((o) => {
+            bar.it.push({ g: 1, a: at / divisions, i: out.length, p: drawPitches(o.notes) });
+            out.push(`(${o.notes.map((n) => n.tok).join('+')})`);
+          });
 
         barStart = beat(length);
-        [...new Set(mine.map((e) => e.start))].sort((a, b) => a - b).forEach((start) => {
+        [...new Set(mine.map((e) => e.start))].sort((a, b) => a - b).forEach((start, k, all) => {
           const chord = new Map(mine.filter((e) => e.start === start).map((e) => [e.midi, e]));
           const notes = [...chord.values()].sort((a, b) => a.midi - b.midi);
           addOrnaments(start, false);
           addOrnaments(start, true);
-          if (notes.every((n) => n.tied && last.includes(n.midi))) return;
+          const held = out.length > 0 && notes.every((n) => n.tied && last.includes(n.midi));
+          bar.it.push(drawItem(notes, divisions, all[k + 1], held ? { i: out.length - 1, c: 1 } : { i: out.length }));
+          if (held) return;
           out.push(notes.map((n) => n.tok).join('+'));
           last = notes.map((n) => n.midi);
         });
         const starts = new Set(mine.map((e) => e.start));
         ornaments.filter((o) => !o.before && !starts.has(o.at)).forEach((o) => addOrnaments(o.at, false));
       });
-      return { name: text(info, 'part-name') || `Parte ${i + 1}`, text: out.join(' '), cues, sounds, tempos };
+      return { name: text(info, 'part-name') || `Parte ${i + 1}`, text: out.join(' '), cues, sounds, tempos, score: bars };
     });
     // La velocidad suele venir solo en la primera parte, pero vale para todas.
     const tempos = parts.find((p) => p.tempos.length)?.tempos || [];
     return {
       title,
-      parts: parts.filter((p) => p.text).map(({ name, text, cues, sounds }) => ({ name, text, cues, play: toPlay(sounds.sort((a, b) => a.at - b.at), tempos) })),
+      parts: parts.filter((p) => p.text).map(({ name, text, cues, sounds, score }) => ({ name, text, cues, score, play: toPlay(sounds.sort((a, b) => a.at - b.at), tempos) })),
     };
   }
 
@@ -735,7 +827,7 @@
     $('myPieces').hidden = !pieces.length;
   }
   renderPieces();
-  ['song', 'tol', 'ref', 'drone', 'speed'].forEach((k) => { const v = store.get(k, null); if (v !== null) $(k).value = v; });
+  ['song', 'tol', 'ref', 'drone', 'speed', 'view'].forEach((k) => { const v = store.get(k, null); if (v !== null) $(k).value = v; });
   $('customNotes').value = store.get('custom', $('customNotes').value);
   $('speakerMusic').checked = store.get('speaker', '0') === '1';
   if ($('song').selectedIndex < 0) $('song').value = 'estrellita';
@@ -744,10 +836,12 @@
     const piece = pieces.find((p) => 'p:' + p.id === $('song').value);
     $('delPieceBtn').classList.toggle('hidden', !piece);
     $('oldPiece').classList.toggle('hidden', !piece || !isOld(piece));
+    $('noScore').classList.toggle('hidden', !piece || isOld(piece) || !!piece.score || $('view').value !== 'score');
   };
   toggleCustom();
   $('song').addEventListener('change', () => selectSong($('song').value));
-  ['tol', 'ref', 'drone', 'speed'].forEach((k) => $(k).addEventListener('change', () => store.set(k, $(k).value)));
+  ['tol', 'ref', 'drone', 'speed', 'view'].forEach((k) => $(k).addEventListener('change', () => store.set(k, $(k).value)));
+  $('view').addEventListener('change', () => toggleCustom());
   $('customNotes').addEventListener('input', () => store.set('custom', $('customNotes').value));
   $('speakerMusic').addEventListener('change', () => store.set('speaker', $('speakerMusic').checked ? '1' : '0'));
 
@@ -762,12 +856,12 @@
   }
   function selectSong(v) { stopListening(); $('song').value = v; store.set('song', v); toggleCustom(); }
 
-  function addPiece(name, { text, cues, play }) {
+  function addPiece(name, { text, cues, play, score }) {
     const id = Date.now();
     const old = pieces.some((p) => p.name === name);
     $('partBox').classList.add('hidden');
     pending = null;
-    if (!savePieces([...pieces.filter((p) => p.name !== name), { id, name, text, play, format: PIECE_FORMAT }])) {
+    if (!savePieces([...pieces.filter((p) => p.name !== name), { id, name, text, play, score, format: PIECE_FORMAT }])) {
       $('importMsg').textContent = 'No queda sitio para guardar la partitura. Quita alguna que ya no uses.';
       return;
     }
@@ -1337,6 +1431,7 @@
     if (again) setHint(`${bravo}Otra vez ${n.name}: cambia el arco`, null);
     else if (n.ornament) setHint(`${prevMidi === null ? '' : bravo}Toca la notita ${n.name}, muy corta`, null);
     else setHint(prevMidi === null ? 'Toca la nota' : `${bravo}Ahora toca ${n.name}`, null);
+    pointScore();
   }
 
   // ---------- La partitura que se desliza ----------
@@ -1394,6 +1489,7 @@
     const scale = Math.max(0.07, Math.min(0.2, 28 / durs[Math.floor(durs.length / 10)]));
     $('road').replaceChildren();
     road = { items, starts, ends, scale, pos: starts[0], longest: Math.max(...items.map((x) => x.end - x.at), 0), height: $('road').clientHeight };
+    showView(notes);
   }
 
   function makeItem(it) {
@@ -1439,6 +1535,7 @@
   function drawRoad(pos, now = pos) {
     const { items, scale, height, longest } = road;
     road.pos = pos;
+    if (score) { if (listening || concert) moveScoreHead(now); return; }
     const top = pos + height / scale;
     for (const it of items) {
       if (it.at > top && !it.el) { if (it.at > top + longest) break; continue; }
@@ -1456,6 +1553,420 @@
     }
   }
 
+  // ---------- La partitura en pentagrama ----------
+  // Símbolos musicales de la fuente Bravura, © 2019 Steinberg Media Technologies GmbH (licencia SIL OFL 1.1).
+  const GLYPHS = {
+    'clef': 'M376 -415C374 -427 376 -428 382 -434C490 -535 572 -662 572 -815C572 -902 548 -988 507 -1048C492 -1070 466 -1098 455 -1098C441 -1098 410 -1072 390 -1050C316 -968 292 -843 292 -739C292 -681 299 -616 306 -575C308 -563 309 -561 297 -551C153 -432 0 -289 0 -87C0 87 119 252 364 252C387 252 413 250 433 246C444 244 446 243 448 255C460 322 475 409 475 456C475 604 375 622 316 622C262 622 236 606 236 593C236 586 245 583 268 576C299 567 335 540 335 482C335 427 300 380 239 380C172 380 132 433 132 495C132 560 171 658 322 658C389 658 519 628 519 458C519 401 501 306 490 244C488 232 489 233 503 227C604 187 671 102 671 -11C671 -139 577 -252 430 -252C404 -252 404 -252 401 -270ZM470 -943C503 -943 530 -916 530 -861C530 -750 435 -660 356 -591C349 -585 345 -586 343 -599C339 -625 337 -659 337 -691C337 -847 409 -943 470 -943ZM361 -262C364 -243 364 -244 346 -238C258 -208 201 -129 201 -44C201 46 248 110 316 133C324 136 336 139 343 139C351 139 355 134 355 128C355 121 347 118 340 115C298 97 268 54 268 8C268 -49 307 -92 368 -109C384 -113 386 -112 388 -101L438 197C440 208 439 208 424 211C408 214 388 216 368 216C193 216 80 119 80 -20C80 -79 90 -158 173 -252C233 -319 279 -356 326 -394C336 -402 338 -401 340 -390ZM430 -103C428 -115 429 -118 441 -117C522 -110 589 -42 589 46C589 109 551 160 495 188C483 194 481 194 479 182Z',
+    'h4': 'M216 -125C83 -125 0 -70 0 -2C0 65 57 125 206 125C370 125 422 68 422 -2C422 -73 309 -125 216 -125ZM111 -63C122 -98 159 -103 190 -103C259 -103 314 -29 314 31C314 62 301 90 268 98C258 101 247 102 237 102C201 102 164 78 143 50C123 27 108 -7 108 -39C108 -47 109 -55 111 -63Z',
+    'h2': 'M97 125C262 125 295 -9 295 -42C295 -93 254 -125 196 -125C47 -125 0 -10 0 42C0 95 42 125 97 125ZM75 87C54 87 42 76 35 64C32 58 29 51 29 44C29 -5 174 -84 221 -84C240 -84 251 -75 258 -63C261 -57 264 -51 264 -44C264 -1 123 87 75 87Z',
+    'h1': 'M97 125C186 125 295 43 295 -42C295 -93 255 -125 198 -125C88 -125 0 -44 0 42C0 94 43 125 97 125Z',
+    'fu1': 'M238 790C238 790 264 695 264 617C264 492 212 374 149 274C98 195 56 109 40 13C37 -3 29 -9 19 -9C8 -9 0 -6 0 6V245C66 257 161 393 197 478C212 512 221 569 221 628C221 673 214 720 197 765C195 771 194 776 194 780C194 796 204 805 210 809C216 813 233 807 238 790Z',
+    'fd1': 'M240 -760C254 -718 261 -668 261 -623C261 -564 236 -480 221 -446C184 -362 134 -281 0 -236V-1C0 9 8 14 16 14C25 14 38 8 40 -8C57 -103 131 -190 182 -269C245 -368 306 -487 306 -612C306 -690 286 -761 278 -793C275 -804 269 -808 262 -808C247 -808 230 -789 240 -760Z',
+    'fu2': 'M272 796C276 791 279 734 279 686V664C279 622 268 581 250 544C250 541 249 539 249 535C249 533 249 531 250 528C253 522 275 462 275 401C275 388 274 377 272 365C262 297 236 269 164 191C110 133 54 117 37 11C35 0 23 -2 17 -2C11 -2 0 1 0 8V396H5C67 398 138 400 207 540C230 588 239 637 239 689C239 718 236 748 231 778C230 782 230 784 230 787C230 800 238 813 252 813C259 813 266 809 272 796ZM209 459C193 434 176 414 155 390C108 336 62 312 41 230C40 229 40 228 40 227C40 223 46 217 54 217H62C123 217 177 273 210 322C228 348 237 379 237 411C237 418 237 424 236 431C234 439 234 449 229 457C228 460 221 463 216 463C213 463 211 462 209 459Z',
+    'fd2': 'M240 -786C255 -702 255 -611 217 -533C148 -393 67 -390 5 -388H0V-1C0 4 7 9 17 9C24 9 35 7 37 -4C61 -158 258 -201 282 -358C284 -369 285 -381 285 -394C285 -455 263 -515 260 -521C259 -523 259 -525 259 -528C259 -532 260 -534 260 -537C296 -612 297 -710 281 -790C276 -813 269 -812 257 -812C245 -811 237 -803 240 -786ZM226 -456C231 -456 238 -453 239 -449C244 -442 244 -432 246 -424C247 -417 247 -410 247 -404C247 -371 238 -341 220 -315C187 -266 123 -210 62 -210H54C46 -210 40 -215 40 -220C40 -221 40 -222 41 -223C62 -305 118 -328 165 -383C186 -406 203 -426 219 -452C221 -455 223 -456 226 -456Z',
+    'fu3': 'M260 673C258 634 249 596 234 560C233 558 233 556 233 553C233 551 233 549 234 547C236 540 257 485 257 428C257 396 250 364 236 335C245 309 256 268 256 229C256 219 256 210 254 201C243 140 220 113 153 40C103 -14 49 -30 32 -130C31 -139 24 -149 14 -149C8 -149 0 -144 0 -137V423H5C63 425 129 427 193 557C215 601 224 646 224 694C224 722 221 750 216 779C216 782 215 784 215 786C215 798 221 807 228 810C230 811 232 812 234 812C240 812 247 807 254 796C257 790 261 744 261 701C261 691 260 682 260 673ZM208 181C219 201 223 216 223 229C223 237 221 243 220 250C218 260 213 277 208 294C194 276 176 257 153 232C104 178 55 161 39 64C94 64 153 88 208 181ZM219 456C217 464 217 472 214 479C213 482 208 485 203 485C200 485 197 484 196 481C181 459 167 442 150 422L145 417C102 366 61 344 39 271C37 264 42 255 51 255C131 255 221 351 221 432C221 440 220 448 219 456Z',
+    'fd3': 'M273 -676C273 -696 266 -812 231 -812C229 -812 227 -812 225 -811C218 -808 211 -798 211 -785C211 -783 212 -781 212 -778C220 -733 232 -702 232 -668C232 -640 224 -611 201 -570C125 -434 61 -432 0 -430V159C0 168 6 172 14 172C24 172 32 161 33 152C50 48 107 32 159 -25C229 -101 253 -129 264 -193C266 -202 266 -212 266 -222C266 -265 253 -309 244 -336C260 -365 267 -403 267 -437C267 -489 251 -532 247 -542C247 -543 247 -544 247 -544L244 -549C244 -553 245 -555 247 -558L251 -565C264 -590 269 -601 273 -665ZM39 -268C60 -348 106 -370 151 -423C171 -446 187 -465 203 -490C205 -493 208 -494 211 -494C216 -494 222 -491 223 -488C226 -481 226 -473 228 -465C229 -457 230 -448 230 -440C230 -358 138 -255 57 -255H52C43 -255 39 -263 39 -268ZM229 -243C230 -236 232 -230 232 -222C232 -209 228 -193 216 -172C159 -76 98 -50 41 -50C39 -51 39 -52 39 -53C56 -157 107 -173 159 -230C183 -256 201 -276 215 -294C221 -275 226 -254 229 -243Z',
+    'a-1': 'M12 170C15 174 18 175 21 175C24 175 27 173 27 173C57 156 81 129 106 112C195 50 226 -11 226 -57C226 -114 182 -150 136 -153C119 -153 95 -145 81 -136C75 -131 64 -122 59 -122C57 -122 56 -122 54 -123C47 -126 43 -133 43 -140C44 -162 50 -402 50 -422C50 -433 41 -439 31 -439C17 -439 1 -429 0 -411C0 -411 4 160 12 170ZM47 81C47 81 44 21 44 -19C44 -35 45 -47 46 -51C53 -71 93 -100 116 -100C145 -100 157 -67 157 -42C157 12 111 66 68 93C64 95 61 96 58 96C49 96 47 86 47 81Z',
+    'a0': 'M141 -181C139 -181 138 -180 137 -180C137 -180 73 -157 47 -157C41 -157 37 -158 37 -162V-329C37 -336 31 -341 25 -341H12C5 -341 0 -336 0 -329V186C0 192 3 195 9 195L11 194C12 194 14 194 15 193C29 187 85 163 114 163C124 163 131 166 131 174V323C131 330 136 335 143 335H156C162 335 168 330 168 323V-179C168 -184 164 -187 160 -187C159 -187 157 -187 156 -186ZM37 -39C37 -53 98 -79 122 -79C128 -79 131 -78 131 -74V29C131 47 74 70 49 70C42 70 37 68 37 64Z',
+    'a1': 'M237 -118C244 -121 249 -129 249 -135V-206C249 -211 246 -214 242 -214C240 -214 239 -214 237 -213C237 -213 217 -205 212 -204C205 -204 198 -209 198 -217V-339C198 -345 192 -350 184 -350C174 -350 168 -345 168 -339V-209C167 -199 164 -186 155 -180C143 -173 109 -159 92 -155C83 -155 80 -167 80 -175V-295C80 -301 73 -306 66 -306C56 -306 50 -301 50 -295V-160C50 -146 44 -136 38 -133C32 -130 12 -122 12 -122C5 -120 0 -112 0 -106V-35C0 -29 3 -26 9 -26L11 -27C12 -27 27 -33 35 -37L36 -38C44 -38 50 -28 50 -20V79C50 90 45 99 39 102C33 104 12 113 12 113C5 115 0 123 0 129V200C0 206 3 209 9 209L11 208C12 208 26 202 35 199C36 198 37 198 38 198C45 198 50 209 50 214V337C50 343 56 348 63 348C73 348 80 343 80 337V198C80 185 85 178 90 176L151 151C151 151 152 151 152 151L154 150C163 150 168 162 168 168V293C168 299 174 304 181 304C192 304 198 299 198 293V151C198 143 202 131 209 128C216 125 237 117 237 117C244 114 249 106 249 100V29C249 24 246 21 242 21C240 21 239 21 237 22L211 32C205 32 198 26 198 14V-79C198 -86 203 -105 211 -108ZM168 45C162 65 115 85 92 85C86 85 81 83 80 80C78 76 77 54 77 30C77 -1 78 -36 80 -44C82 -61 128 -82 153 -82C160 -82 166 -80 168 -76C170 -71 172 -46 172 -19C172 8 170 36 168 45Z',
+    'a2': 'M190 32C179 26 143 6 143 -1C143 -15 176 -30 190 -35C191 -35 192 -35 193 -35L199 -34C211 -34 230 -36 240 -44C245 -49 247 -64 247 -80C247 -121 244 -127 203 -127C185 -127 167 -125 162 -120C158 -117 157 -99 157 -81C152 -70 136 -34 124 -34C110 -34 94 -67 90 -81C90 -98 87 -116 82 -120C78 -125 62 -127 46 -127C29 -127 11 -125 5 -120C2 -118 0 -101 0 -83C0 -65 2 -47 5 -44C12 -38 30 -34 47 -34C51 -34 54 -35 57 -35C68 -29 104 -9 104 -2C104 11 72 27 58 32H48C30 32 11 34 5 39C2 42 0 59 0 77C0 95 2 113 5 115C12 121 28 125 45 125C60 125 76 122 82 115C88 110 90 93 90 77C90 76 91 74 92 73C98 59 110 31 123 31C136 31 153 63 157 77C157 95 158 112 162 115C169 121 185 125 202 125C240 125 247 115 247 79C247 62 244 44 240 39C235 34 217 32 200 32Z',
+    'a-2': 'M314 -151C296 -151 283 -144 267 -135C260 -131 252 -122 243 -122C241 -122 239 -122 238 -123C231 -125 228 -132 228 -140C228 -161 234 -402 234 -421C234 -432 225 -437 215 -437C202 -437 186 -428 184 -411C184 -411 185 -274 187 -135C172 -145 155 -151 136 -151H130C111 -151 99 -144 83 -135C75 -131 68 -122 59 -122C57 -122 56 -122 54 -123C47 -125 43 -132 43 -140C43 -161 50 -402 50 -421C50 -432 41 -437 31 -437C17 -437 1 -428 0 -411C0 -411 5 161 12 170C15 174 18 175 21 175C24 175 27 173 27 173C58 157 83 129 106 112C143 86 171 59 190 35C192 110 194 167 197 170C200 174 203 175 205 175C208 175 211 173 211 173C242 157 266 129 289 113C379 50 411 -11 411 -57C411 -113 367 -150 320 -151ZM67 93C64 95 60 96 58 96C50 96 47 86 47 80C47 80 44 21 44 -18C44 -34 45 -46 46 -50C52 -70 93 -100 117 -100C147 -100 157 -66 157 -41C157 15 112 65 67 93ZM251 93C247 95 244 96 242 96C234 96 231 86 231 80C231 80 228 11 228 -27C228 -38 228 -47 229 -50C235 -70 277 -100 301 -100C311 -100 319 -97 325 -90C334 -78 340 -61 340 -41C340 15 296 65 251 93Z',
+    'r4': 'M282 109V17C282 2 270 -9 256 -9H26C11 -9 0 2 0 17V109C0 123 11 135 26 135H256C270 135 282 123 282 109Z',
+    'r2': 'M282 -24V-116C282 -131 270 -142 256 -142H26C11 -142 0 -131 0 -116V-24C0 -10 11 2 26 2H256C270 2 282 -10 282 -24Z',
+    'r1': 'M78 38C94 58 108 77 121 98C123 102 127 110 127 112C127 113 127 115 126 116C124 120 120 121 115 121C111 121 103 119 99 118C98 118 96 118 95 118L87 115C35 115 1 162 1 211C1 261 44 310 117 366C125 372 135 375 143 375C150 375 157 373 158 369C159 366 160 364 160 362C160 353 152 345 144 338C131 338 120 311 118 302C115 294 114 285 114 276C114 235 135 203 177 203C206 203 239 214 256 220L257 221C261 222 263 222 265 222C268 222 270 221 270 218C270 206 244 173 233 161C195 115 164 78 164 22C164 21 164 20 164 19L165 12C165 11 165 10 165 9C169 -49 205 -97 231 -138C234 -143 235 -148 235 -153C235 -163 231 -172 231 -172C231 -172 83 -348 66 -365C61 -370 54 -373 48 -373C38 -373 28 -366 28 -352C28 -347 29 -342 32 -336C36 -325 93 -274 93 -202C93 -165 78 -122 33 -75C23 -65 19 -54 19 -46C19 -32 29 -22 29 -22Z',
+    'r0.5': 'M134 -107C134 -144 104 -174 67 -174C30 -174 0 -144 0 -107C0 -86 12 -68 27 -56C43 -45 62 -39 81 -39C95 -39 109 -42 120 -46C134 -50 143 -54 156 -61C158 -62 160 -62 161 -62C165 -62 166 -58 166 -53C166 -50 166 -46 165 -42C162 -27 90 172 72 238C72 250 95 251 101 251C112 251 126 249 136 241C139 239 237 -112 237 -112C241 -130 246 -146 247 -151C247 -161 237 -166 235 -167C233 -167 230 -167 224 -163C217 -157 167 -97 134 -97Z',
+    'r0.25': 'M208 -111C208 -149 178 -179 140 -179C103 -179 72 -149 72 -111C72 -70 114 -43 152 -43C179 -43 207 -52 230 -65C233 -66 235 -67 237 -67C240 -67 242 -65 242 -60C242 -44 191 105 184 120C176 139 149 151 135 151C136 147 136 144 136 141C136 103 105 73 68 73C30 73 0 103 0 141C0 182 42 209 80 209C106 209 132 200 155 188C157 188 159 190 159 194L158 195C158 196 158 196 158 196L63 479C63 479 63 480 63 480L62 481C62 490 71 500 93 500C122 500 127 488 131 477L247 96C273 11 292 -56 292 -56C292 -56 317 -144 319 -157C319 -159 320 -160 320 -161C320 -167 312 -171 310 -172C305 -172 302 -170 299 -168C292 -162 242 -102 208 -101Z',
+    'r0.125': 'M353 -419C348 -419 345 -417 342 -415C335 -410 285 -349 251 -349V-358C251 -396 221 -426 183 -426C146 -426 115 -396 115 -358C115 -338 127 -320 143 -308C151 -301 161 -297 171 -294C179 -292 187 -290 197 -290C223 -290 250 -300 273 -312C274 -313 276 -313 277 -313C284 -313 288 -303 288 -296L287 -294C287 -294 287 -293 287 -293L248 -133C243 -117 210 -97 194 -97C195 -100 195 -103 195 -106C195 -144 164 -174 127 -174C89 -174 59 -144 59 -106C59 -86 71 -68 87 -56C95 -49 104 -45 114 -42C122 -40 131 -38 141 -38C167 -38 193 -48 216 -60C217 -61 218 -61 219 -61C224 -61 226 -53 226 -48L186 116C181 137 150 150 135 151C136 147 136 144 136 141C136 103 106 73 68 73C31 73 0 103 0 141C0 182 42 209 80 209C107 209 135 200 158 187C159 186 160 186 161 186C164 186 167 189 167 192C167 196 98 471 96 478C95 480 95 482 95 484C95 492 101 500 122 500C154 500 157 490 161 479C164 467 336 -303 336 -303C336 -303 360 -392 362 -404C362 -406 363 -407 363 -408C363 -417 355 -419 353 -419Z',
+    'tr': 'M266 -390C262 -390 256 -388 253 -387L204 -371C195 -368 191 -365 187 -355L151 -267C147 -257 146 -255 143 -255C139 -255 133 -260 124 -264C110 -270 97 -273 82 -273C35 -273 0 -245 0 -203C0 -172 21 -146 66 -146C78 -146 91 -148 97 -148C99 -148 100 -147 100 -145C100 -143 99 -140 97 -135L86 -108C75 -81 67 -61 67 -40C67 -12 86 10 124 10C176 10 226 -32 226 -106C226 -130 222 -152 213 -174C211 -179 210 -181 210 -184C210 -190 216 -195 232 -204L238 -207C273 -228 297 -242 316 -242C325 -242 329 -239 329 -227C329 -217 326 -205 323 -198L250 -17C248 -12 247 -9 247 -6C247 -2 250 0 258 0H307C316 0 319 -2 323 -12L388 -174C401 -207 433 -244 455 -244C461 -244 465 -242 465 -238C465 -229 443 -226 443 -198C443 -178 458 -166 479 -166C503 -166 521 -186 521 -221C521 -250 506 -274 469 -274C443 -274 422 -260 407 -243C398 -233 397 -229 393 -229C388 -229 392 -236 384 -251C377 -264 362 -273 340 -273C300 -273 262 -253 241 -242C228 -235 222 -231 217 -231C215 -231 214 -232 214 -234C214 -238 217 -244 219 -249L269 -373C271 -378 272 -381 272 -384C272 -388 270 -390 266 -390ZM82 -250C93 -250 133 -241 133 -226C133 -223 131 -218 129 -213L125 -203C120 -190 116 -187 103 -184C90 -181 78 -179 68 -179C35 -179 27 -195 27 -209C27 -227 42 -250 82 -250ZM189 -167C198 -167 203 -114 203 -105C203 -61 176 -21 147 -21C139 -21 136 -26 136 -33C136 -41 140 -54 144 -64C144 -65 145 -65 183 -160C185 -165 186 -167 189 -167Z',
+    't0': 'M450 0C450 -139 354 -251 235 -251C116 -251 20 -139 20 0C20 138 116 250 235 250C354 250 450 138 450 0ZM235 -220C276 -220 310 -125 310 -7C310 110 276 205 235 205C193 205 160 110 160 -7C160 -125 193 -220 235 -220Z',
+    't1': 'M24 -13C24 -13 20 -7 20 0C20 5 23 11 31 14C35 15 39 16 40 16C50 16 54 7 54 7C54 7 97 -62 108 -81C112 -88 116 -91 118 -91C122 -91 124 -83 124 -77V181C124 204 101 219 80 219C73 219 63 222 63 234C63 245 72 250 85 250H298C314 250 314 234 314 234C314 234 314 219 299 219C285 219 267 201 267 184V-228C267 -244 261 -250 247 -251C233 -251 208 -247 195 -247C176 -247 158 -248 143 -250C141 -250 139 -251 138 -251C128 -251 124 -241 120 -232Z',
+    't2': 'M421 91C421 79 416 77 409 77C401 77 398 81 396 88L395 89C385 114 377 133 356 133C351 133 346 132 339 130C326 125 319 124 309 119C289 111 242 95 201 95C188 95 175 97 164 101C186 65 271 35 293 29C363 10 426 -19 426 -102C426 -208 322 -254 229 -254C159 -254 97 -248 48 -191C31 -170 20 -145 20 -118C20 -104 23 -90 29 -75C44 -44 75 -20 111 -20C172 -20 181 -83 181 -108C181 -168 112 -171 112 -191C114 -205 132 -229 191 -229C280 -229 281 -162 281 -133C281 -42 206 27 134 71C79 106 40 155 23 220L22 223C22 236 33 257 48 257C70 257 82 196 141 196C181 196 196 250 285 250C328 250 405 246 421 91Z',
+    't3': 'M213 -248C212 -248 211 -248 209 -248L202 -249C201 -249 199 -249 198 -249C112 -249 26 -192 26 -139C26 -106 45 -62 107 -58H112C156 -58 178 -90 178 -123V-131C175 -168 150 -170 145 -172C140 -174 125 -172 125 -186V-190C127 -207 158 -215 167 -215C252 -215 260 -162 260 -138V-131C260 -57 201 -28 138 -25C128 -24 114 -19 114 -8C114 4 131 4 139 4C254 4 263 82 263 95C263 201 209 213 187 213C183 213 179 212 178 212C170 211 151 211 150 196V191C150 169 172 154 173 125C173 83 144 53 101 53C97 53 94 53 90 54C73 57 54 67 42 80C25 95 20 119 20 141C22 219 93 249 191 251H200C299 251 401 200 401 112V105C399 76 392 57 373 35C367 27 359 20 349 14L328 2L295 -7C290 -8 287 -8 285 -12C284 -14 284 -15 284 -17C284 -21 285 -25 288 -26C299 -29 310 -30 319 -35C359 -54 380 -80 380 -126C380 -218 255 -245 213 -248Z',
+    't4': 'M362 74V-140C362 -148 361 -157 350 -157C341 -157 336 -155 330 -148L235 -33C231 -28 226 -22 226 -10V74H91C171 6 331 -221 334 -233L335 -236C335 -245 328 -251 320 -251C311 -251 270 -249 252 -249C234 -249 189 -251 181 -251C172 -251 158 -248 158 -232C158 -108 60 31 30 73L24 81C24 81 24 82 24 82L23 83C21 88 20 92 20 95C20 105 28 112 40 112H226V175C226 202 204 210 186 210C170 210 163 219 163 229C163 239 167 250 182 250H395C405 250 415 243 415 229C415 215 403 209 393 209C383 209 362 203 362 171V112H435C445 112 450 105 450 93C450 81 446 74 435 74Z',
+    't5': 'M76 -59C76 -59 80 -115 81 -124C82 -132 87 -137 96 -137H100C110 -135 157 -128 198 -128C337 -128 342 -208 342 -224C342 -237 339 -245 328 -245C315 -245 237 -236 205 -236C173 -236 87 -244 70 -246C52 -246 47 -237 46 -229L35 -7V-5C35 8 45 10 55 10C65 10 66 1 77 -10C87 -20 111 -43 145 -43C179 -43 248 -24 248 87C248 197 189 211 163 211C155 211 147 211 140 208C135 205 129 201 128 194C128 187 135 183 140 180C163 166 178 141 178 113C178 69 143 35 100 35C46 35 24 74 21 109C20 115 20 121 20 127C20 210 74 251 197 251C317 251 383 177 383 87C383 -4 309 -78 218 -78C160 -78 117 -68 85 -49C83 -48 81 -48 80 -48C76 -48 76 -52 76 -55Z',
+    't6': 'M305 -83C347 -83 385 -116 385 -159C385 -163 385 -166 384 -170C374 -234 296 -251 242 -251C166 -250 95 -213 59 -145C37 -103 20 -50 20 -3V1C21 47 29 99 51 139C92 213 141 249 225 249C270 249 320 242 356 213C391 185 414 140 414 95C414 17 340 -50 263 -50C231 -50 198 -38 172 -15C170 -13 168 -13 166 -13C160 -13 157 -21 157 -37C160 -222 219 -227 240 -227C260 -227 273 -222 273 -212C273 -198 254 -186 248 -174C243 -165 241 -155 241 -145C241 -130 246 -115 256 -104C263 -91 292 -83 305 -83ZM222 -2C254 -2 281 48 281 110C281 172 254 222 222 222C190 222 164 172 164 110C164 48 190 -2 222 -2Z',
+    't7': 'M421 -204C421 -231 421 -244 404 -244C403 -244 387 -240 383 -233C376 -221 362 -164 337 -164C312 -164 265 -249 182 -249C124 -249 109 -226 95 -213C81 -200 75 -196 68 -195C60 -195 47 -209 42 -219C40 -223 35 -226 30 -226C25 -226 20 -223 20 -214V-49C20 -49 21 -33 31 -33C39 -33 42 -42 46 -53C56 -78 69 -136 114 -136C154 -136 202 -61 260 -61C288 -61 302 -76 310 -82C313 -84 317 -86 319 -86C323 -86 325 -83 326 -77C326 -49 249 7 189 78C151 122 120 180 120 219C120 240 120 250 139 250C157 250 179 241 204 241C229 241 276 250 286 250C296 250 302 242 302 213C302 46 421 -97 421 -200Z',
+    't8': 'M334 -36C370 -59 394 -92 394 -142C394 -244 247 -259 220 -259C104 -259 25 -206 25 -122C25 -53 64 -16 112 11C60 36 20 69 20 132C20 219 110 259 209 259C309 259 416 216 416 81C416 21 381 -12 334 -36ZM282 -59C202 -87 117 -104 117 -167C117 -209 174 -230 218 -230C250 -230 335 -214 335 -144C335 -104 315 -78 282 -59ZM205 226C138 226 77 192 77 127C77 87 112 50 156 33C229 65 303 86 303 152C303 192 272 226 205 226Z',
+    't9': 'M129 81C87 81 49 114 49 157C49 161 49 164 50 168C60 232 138 249 192 249C268 248 339 211 375 143C397 101 414 48 414 1V-3C413 -49 405 -101 383 -141C342 -215 293 -251 209 -251C164 -251 114 -244 78 -215C43 -187 20 -142 20 -97C20 -19 94 48 171 48C203 48 236 36 262 13C264 11 266 11 268 11C274 11 277 19 277 35C274 220 215 225 194 225C174 225 161 220 161 210C161 196 180 184 186 172C191 163 193 153 193 143C193 128 188 113 178 102C171 89 142 81 129 81ZM212 0C180 0 153 -50 153 -112C153 -174 180 -224 212 -224C244 -224 270 -174 270 -112C270 -50 244 0 212 0Z',
+  };
+  // Todo se mide en décimas de espacio: entre dos líneas del pentagrama hay 10.
+  const FA5 = 38;             // línea de arriba: y = 0. Cada nota más grave baja 5.
+  const STEM = 34;
+  const KEY_SHARPS = [38, 35, 39, 36, 33, 37, 34], KEY_FLATS = [34, 37, 33, 36, 32, 35, 31];
+  const lineY = (line) => (FA5 - line) * 5;
+  let score = null;           // { bars, width, spots, lines, line }
+
+  $('score').innerHTML = `<svg width="0" height="0" style="position: absolute"><defs>${
+    Object.entries(GLYPHS).map(([k, d]) => `<path id="m${k}" d="${d}"/>`).join('')}</defs></svg><div id="scorePage"></div>`;
+
+  // Decide si se ven las cuerdas o la partitura.
+  function showView(notes) {
+    const pick = $('song').value;
+    const piece = pieces.find((p) => 'p:' + p.id === pick);
+    const on = $('view').value === 'score' && (!piece || !!piece.score);
+    ['road', 'lanes'].forEach((id) => $(id).classList.toggle('hidden', on));
+    $('score').classList.toggle('hidden', !on);
+    score = null;
+    if (!on) return;
+    $('score').scrollTop = 0;
+    drawScore(piece ? piece.score : scoreFromNotes(notes, RHYTHMS[pick] || [1], KEYS[pick] || 0));
+  }
+
+  const glyph = (id, x, y, size = 1) => `<use href="#m${id}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${0.04 * size})"/>`;
+  const line = (x1, y1, x2, y2, w) => `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke-width="${w}"/>`;
+
+  // Las notas de un compás y sus silencios, en orden.
+  function barItems(bar) {
+    const out = [];
+    let at = 0;
+    const fill = (to) => {
+      while (to - at > 0.1) {
+        const gap = to - at;
+        let fig = figure(gap);
+        // Un hueco sin figura propia se llena con la mayor que quepa.
+        const d = fig.u ? (fig.y * 2) / 3 : fig.y * (fig.o ? 1.5 : 1);
+        out.push({ rest: true, a: at, d, ...fig });
+        at += d;
+      }
+    };
+    bar.it.forEach((it) => {
+      fill(it.a);
+      if (!it.g) at = it.a + it.d;
+      out.push({ ...it });
+    });
+    if (bar.it.some((it) => !it.g)) fill(bar.len);
+    return out;
+  }
+
+  // Grupos de notas unidas por la barra: los del archivo o, si no los trae, por pulsos.
+  function beamGroups(items, time) {
+    const small = (it) => !it.g && it.y < 1;
+    const groups = [];
+    let group = null;
+    if (items.some((it) => it.b)) {
+      items.forEach((it) => {
+        if (it.g || it.rest) return;
+        if (it.b === 'b') groups.push(group = [it]);
+        else if (group && (it.b === 'c' || it.b === 'e')) { group.push(it); if (it.b === 'e') group = null; } else group = null;
+      });
+    } else {
+      const beat = time[1] === 8 && time[0] % 3 === 0 ? 1.5 : 1;
+      let last = -1;
+      items.forEach((it) => {
+        if (it.g) return;
+        const k = Math.floor(it.a / beat + 0.01);
+        if (it.rest || !small(it)) { group = null; return; }
+        if (group && k === last) group.push(it); else groups.push(group = [it]);
+        last = k;
+      });
+    }
+    return groups.map((g) => g.filter(small)).filter((g) => g.length > 1);
+  }
+
+  // Coloca los compases en renglones que quepan a lo ancho y los dibuja.
+  function drawScore(bars) {
+    const width = $('score').clientWidth, zoom = width < 520 ? 0.9 : 1.1;
+    const room = width / zoom - 16;
+    const time = { now: [4, 4] };
+    let key = 0;
+    const cells = [];
+    bars.forEach((bar, b) => {
+      const newKey = bar.k !== undefined && bar.k !== key, newTime = bar.t && (!b || bar.t.join() !== time.now.join());
+      if (bar.k !== undefined) key = bar.k;
+      if (bar.t) time.now = bar.t;
+      const prev = cells[cells.length - 1];
+      if (!bar.it.length && prev?.silent && !newKey && !newTime && !bar.r && !prev.bar.r) { prev.silent++; return; }
+      const cell = { bar, key, newKey: newKey && b > 0, time: newTime ? bar.t : null, silent: bar.it.length ? 0 : 1, items: barItems(bar), beams: [] };
+      cell.beams = beamGroups(cell.items, time.now);
+      measureCell(cell);
+      cells.push(cell);
+    });
+
+    const clefWidth = (cell) => 34 + Math.abs(cell.key) * 9;
+    const lines = [];
+    cells.forEach((cell) => {
+      const cur = lines[lines.length - 1];
+      if (cur && cur.width + cell.width <= room) { cur.cells.push(cell); cur.width += cell.width; } else {
+        if (cell.newKey) { cell.newKey = false; measureCell(cell); }
+        lines.push({ cells: [cell], width: clefWidth(cell) + cell.width });
+      }
+    });
+
+    const spots = [];
+    let y = 8, html = '', carry = { ties: [], slurs: [] };
+    lines.forEach((l, k) => {
+      const free = room - l.width;
+      const loose = l.cells.reduce((t, c) => t + c.loose, 0);
+      // El último renglón no se estira del todo si es corto.
+      const stretch = free < 0 || !loose ? 0 : k === lines.length - 1 ? Math.min(free / loose, 0.5) : free / loose;
+      const scale = zoom * Math.min(1, room / l.width);
+      const art = drawLine(l, clefWidth(l.cells[0]), stretch, carry, lines[k + 1]);
+      const top = y - art.top * scale;
+      html += `<g transform="translate(${8 * zoom} ${top.toFixed(1)}) scale(${scale.toFixed(3)})">${art.html}</g>`;
+      l.y = y; l.height = (art.bottom - art.top) * scale;
+      l.end = 8 * zoom + art.width * scale;
+      art.spots.forEach((spot, i) => { spots[i] ??= { x: 8 * zoom + spot.x * scale, top: top + spot.top * scale, height: (spot.bottom - spot.top) * scale, line: k, w: 24 * scale }; });
+      y += l.height + 10;
+    });
+    $('scorePage').innerHTML = `<svg width="${width}" height="${Math.ceil(y)}" fill="currentColor" stroke="none">
+      <rect id="scoreNow" rx="6" width="0" height="0"/>${html}<line id="scoreHead" visibility="hidden"/></svg>`;
+    const notes = [];
+    $('scorePage').querySelectorAll('[data-i]').forEach((el) => (notes[el.dataset.i] ??= []).push(el));
+    score = { bars, width, spots, lines, notes, line: -1 };
+    song.forEach((n, i) => { if (n.result) markScore(i); });
+    if (song[idx]) pointScore();
+  }
+
+  // Reparte el ancho: left = lo que ocupa a la izquierda de la cabeza (alteraciones), adv = hasta la siguiente.
+  function measureCell(cell) {
+    const seen = new Map();
+    const inKey = (l) => (cell.key > 0 ? KEY_SHARPS.slice(0, cell.key) : KEY_FLATS.slice(0, -cell.key)).some((x) => (x - l) % 7 === 0) ? Math.sign(cell.key) : 0;
+    let width = 10 + (cell.newKey ? Math.abs(cell.key) * 9 + 8 : 0) + (cell.time ? 24 : 0) + (cell.bar.r?.includes('f') ? 10 : 0);
+    cell.start = width;
+    cell.loose = 0;
+    if (cell.silent) { cell.width = width + (cell.silent > 1 ? 80 : 40); cell.loose = 20; return; }
+    cell.items.forEach((it) => {
+      it.acc = [];
+      (it.p || []).forEach(([l, alter]) => {
+        if (it.c) return;
+        if (alter !== (seen.get(l) ?? inKey(l))) it.acc.push([l, alter]);
+        seen.set(l, alter);
+      });
+      const size = it.g ? 0.65 : 1;
+      it.left = it.acc.length * 10 * size;
+      it.adv = it.g ? 12 : 14 + Math.max(4, 13 + 9 * Math.log2(Math.max(it.d, 0.125) / 0.25)) + (it.o || 0) * 4;
+      width += it.left + it.adv;
+      if (!it.g) cell.loose += it.adv;
+    });
+    cell.width = width + (cell.bar.r?.includes('b') ? 8 : 0);
+  }
+
+  function drawLine(l, from, stretch, carry, nextLine) {
+    let x = from, top = -22, bottom = 50, art = '';
+    const spots = [], all = [], isLast = !nextLine;
+    const reach = (a) => { top = Math.min(top, a); bottom = Math.max(bottom, a); };
+    const drawKey = (key, at) => (key > 0 ? KEY_SHARPS.slice(0, key) : KEY_FLATS.slice(0, -key)).map((p, k) => glyph(key > 0 ? 'a1' : 'a-1', at + k * 9, lineY(p))).join('');
+    const bars = [];
+    art += glyph('clef', 2, 30) + drawKey(l.cells[0].key, 32);
+    if (+l.cells[0].bar.n > 1) art += `<text x="0" y="-16" font-size="9" font-family="system-ui, sans-serif">${parseInt(l.cells[0].bar.n, 10)}</text>`;
+
+    l.cells.forEach((cell) => {
+      const x0 = x;
+      let at = x + 6;
+      if (cell.bar.r?.includes('f')) { bars.push(`<circle cx="${at}" cy="15" r="2"/><circle cx="${at}" cy="25" r="2"/>`); at += 8; }
+      if (cell.newKey) { art += drawKey(cell.key, at); at += Math.abs(cell.key) * 9 + 6; }
+      if (cell.time) cell.time.forEach((n, k) => [...String(n)].forEach((c, j) => { art += glyph('t' + c, at + j * 17, 10 + k * 20); }));
+      x += cell.start;
+      if (cell.silent) {
+        const w = cell.width - cell.start + cell.loose * stretch, mid = x + w / 2 - 4;
+        if (cell.silent > 1) {
+          art += `<rect x="${mid - 26}" y="17" width="52" height="6"/><rect x="${mid - 27}" y="10" width="2" height="20"/><rect x="${mid + 25}" y="10" width="2" height="20"/>`
+            + [...String(cell.silent)].map((c, j, a) => glyph('t' + c, mid - a.length * 8.5 + j * 17, -13)).join('');
+          reach(-26);
+        } else art += glyph('r4', mid - 6, 10);
+        x += w;
+      } else {
+        cell.items.forEach((it) => {
+          x += it.left;
+          it.x = x;
+          x += it.adv * (it.g ? 1 : 1 + stretch);
+          all.push(it);
+          if (it.i !== undefined && !it.c) spots[it.i] = { x: it.x + 6, top: Math.min(-14, highest(it) - 12), bottom: Math.max(54, lowest(it) + 12) };
+        });
+        art += drawBeams(cell, reach);
+        art += drawTuplets(cell.items, reach);
+        if (cell.bar.r?.includes('b')) { bars.push(`<circle cx="${x - 1}" cy="15" r="2"/><circle cx="${x - 1}" cy="25" r="2"/>`); x += 8; }
+      }
+      art += `<g stroke="currentColor">${line(x, 0, x, 40, cell.bar.r ? 2.5 : 1.2)}</g>`;
+      cell.x0 = x0;
+    });
+    if (isLast) art += `<rect x="${x + 2.5}" y="0" width="4" height="40"/>`;
+    const width = x + (isLast ? 6 : 0);
+    all.forEach((it) => { art += it.rest ? drawRest(it) : drawNote(it, reach); });
+    art += drawCurves(all, carry, from, width, reach, nextLine?.cells[0].items.find((it) => it.p && !it.g)) + bars.join('');
+    const staff = [0, 10, 20, 30, 40].map((h) => line(0, h, width, h, 0.9)).join('');
+    return { html: `<g stroke="currentColor" opacity=".6">${staff}</g>${art}`, top: top - 4, bottom: bottom + 4, spots, width };
+  }
+
+  const highest = (it) => lineY(it.p[it.p.length - 1][0]), lowest = (it) => lineY(it.p[0][0]);
+
+  // Plicas juntas hacia el mismo lado y barras de unión.
+  function drawBeams(cell, reach) {
+    let art = '';
+    cell.beams.forEach((g) => {
+      const up = Math.max(...g.map(lowest)) - 20 >= 20 - Math.min(...g.map(highest));
+      const sign = up ? -1 : 1;
+      const stemX = (it) => it.x + (up ? 11.2 : 0.6);
+      const edge = (it) => (up ? highest(it) : lowest(it));
+      const a = g[0], b = g[g.length - 1], span = stemX(b) - stemX(a);
+      const slope = Math.max(-0.2, Math.min(0.2, (edge(b) - edge(a)) / span));
+      const levels = (it) => Math.round(Math.log2(1 / it.y));
+      const most = Math.max(...g.map(levels));
+      // La barra se aleja lo justo para que ninguna plica quede demasiado corta.
+      const base = g.map((it) => edge(it) + sign * (24 + most * 5) - slope * (stemX(it) - stemX(a))).reduce((p, q) => (up ? Math.min(p, q) : Math.max(p, q)));
+      const beamY = (px) => base + slope * (px - stemX(a));
+      const bar = (x1, x2, level) => {
+        const o = -sign * level * 7.5, t = -sign * 5;
+        art += `<path d="M${x1.toFixed(1)} ${(beamY(x1) + o).toFixed(1)}L${x2.toFixed(1)} ${(beamY(x2) + o).toFixed(1)}v${t}L${x1.toFixed(1)} ${(beamY(x1) + o + t).toFixed(1)}z"/>`;
+      };
+      g.forEach((it) => { it.up = up; it.stemEnd = beamY(stemX(it)); reach(it.stemEnd); });
+      for (let level = 0; level < most; level++) {
+        for (let i = 0; i < g.length; i++) {
+          if (levels(g[i]) <= level) continue;
+          let j = i;
+          while (j + 1 < g.length && levels(g[j + 1]) > level) j++;
+          if (j > i) bar(stemX(g[i]) - 0.6, stemX(g[j]) + 0.6, level);
+          else if (i) bar(stemX(g[i]) - 9, stemX(g[i]) + 0.6, level);
+          else bar(stemX(g[i]) - 0.6, stemX(g[i]) + 9, level);
+          i = j;
+        }
+      }
+    });
+    return art;
+  }
+
+  function drawTuplets(items, reach) {
+    let art = '', group = [], sum = 0;
+    items.filter((it) => !it.g).forEach((it) => {
+      if (!it.u) { group = []; sum = 0; return; }
+      group.push(it);
+      sum += it.d;
+      const full = [0.25, 0.5, 1, 2, 4].some((x) => Math.abs(x - sum) < 0.02);
+      if (!full || group.length < 2) return;
+      const mid = (group[0].x + it.x) / 2 + 6;
+      // El número va del lado de las plicas, donde no hay ligaduras.
+      const notes = group.filter((x) => x.p), below = notes.some((x) => x.up === false);
+      const y = below ? Math.max(56, ...notes.map((x) => (x.stemEnd ?? lowest(x) + STEM) + 13))
+        : Math.min(-6, ...notes.map((x) => (x.stemEnd ?? highest(x) - STEM) - 5));
+      art += `<text x="${mid}" y="${y}" font-size="13" font-style="italic" font-weight="700" text-anchor="middle" font-family="Georgia, serif">${it.u}</text>`;
+      reach(below ? y + 3 : y - 12);
+      group = []; sum = 0;
+    });
+    return art;
+  }
+
+  function drawRest(it) {
+    const dots = Array.from({ length: it.o || 0 }, (_, k) => `<circle cx="${it.x + 15 + k * 5}" cy="15" r="2"/>`).join('');
+    return glyph('r' + it.y, it.x, it.y === 4 ? 10 : 20) + dots;
+  }
+
+  function drawNote(it, reach) {
+    const size = it.g ? 0.65 : 1, w = 11.8 * size;
+    const up = it.up ??= it.g ? true : lowest(it) - 20 >= 20 - highest(it);
+    let art = '';
+    // Dos notas seguidas (una segunda) no caben una encima de otra.
+    const side = [];
+    (up ? it.p : [...it.p].reverse()).forEach(([l], k, a) => { side[k] = k > 0 && Math.abs(l - a[k - 1][0]) === 1 && !side[k - 1]; });
+    (up ? it.p : [...it.p].reverse()).forEach(([l], k) => {
+      const y = lineY(l), x = it.x + (side[k] ? (up ? w - 1 : 1 - w) : 0);
+      for (let m = 40; m <= l; m += 2) art += `<rect x="${x - 3.5}" y="${lineY(m) - 0.6}" width="${w + 7}" height="1.2"/>`;
+      for (let m = 28; m >= l; m -= 2) art += `<rect x="${x - 3.5}" y="${lineY(m) - 0.6}" width="${w + 7}" height="1.2"/>`;
+      art += glyph(it.g || it.y < 2 ? 'h1' : it.y === 4 ? 'h4' : 'h2', x, y, size);
+      for (let d = 0; d < (it.o || 0); d++) art += `<circle cx="${(it.x + w + 5 + d * 5).toFixed(1)}" cy="${y - (l % 2 === 0 ? 5 : 0)}" r="2"/>`;
+      reach(y - 6); reach(y + 6);
+    });
+    it.acc.forEach(([l, alter], k) => { art += glyph(`a${Math.max(-2, Math.min(2, alter))}`, it.x - (k + 1) * 10 * size - 1, lineY(l), size); });
+    if (it.g || it.y < 4) {
+      const x = it.x + (up ? w - 0.6 : 0.6), from = up ? lowest(it) : highest(it);
+      const end = it.stemEnd ?? (up ? highest(it) - STEM * size : lowest(it) + STEM * size);
+      art += `<g stroke="currentColor">${line(x, from, x, end, it.g ? 0.9 : 1.2)}${it.g ? line(x - 5, end + 13, x + 7, end + 4, 0.9) : ''}</g>`;
+      if (it.g) art += glyph('fu1', x - 0.5, end, size);
+      else if (it.y < 1 && it.stemEnd === undefined) art += glyph((up ? 'fu' : 'fd') + Math.round(Math.log2(1 / it.y)), x - 0.6, end);
+      it.tip = end;
+      reach(end);
+    }
+    if (it.m === 's') art += `<circle cx="${it.x + 6}" cy="${up ? lowest(it) + 10 : highest(it) - 10}" r="1.9"/>`;
+    if (it.m === 't') {
+      const y = Math.min(-6, highest(it) - 9, up ? (it.tip ?? 0) - 5 : 0);
+      art += glyph('tr', it.x - 4, y);
+      reach(y - 16);
+    }
+    return `<g data-i="${it.i}">${art}</g>`;
+  }
+
+  // Ligaduras. Las que cambian de renglón se parten en dos.
+  function drawCurves(all, carry, left, right, reach, after) {
+    let art = '';
+    const notes = all.filter((it) => it.p);
+    const arc = (x1, y1, x2, y2, above) => {
+      const h = (above ? -1 : 1) * Math.min(16, 5 + (x2 - x1) * 0.08), mid = (x1 + x2) / 2, y = (y1 + y2) / 2;
+      const p = (k) => `Q${mid.toFixed(1)} ${(y + h * k).toFixed(1)}`;
+      art += `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)}${p(2)} ${x2.toFixed(1)} ${y2.toFixed(1)}${p(1.65)} ${x1.toFixed(1)} ${y1.toFixed(1)}z"/>`;
+      reach(y + h);
+    };
+    // Por el lado de las cabezas, salvo que alguna plica vaya hacia allí.
+    const side = (from, to) => notes.slice(from, to + 1).some((it) => !it.g && !it.up);
+    const edge = (it, above) => {
+      const tip = it.tip ?? it.stemEnd;
+      if (above) return (it.up && tip !== undefined ? tip : highest(it) - 4) - 4;
+      return (!it.up && tip !== undefined ? tip : lowest(it) + 4) + 4;
+    };
+    carry.ties.forEach((line_) => { const to = notes.find((it) => it.c && it.p.some(([l]) => l === line_)); if (to) arc(left - 4, lineY(line_) + (to.up ? 7 : -7), to.x + 2, lineY(line_) + (to.up ? 7 : -7), !to.up); });
+    carry.ties = [];
+    const open = carry.slurs.map(() => -1);
+    notes.forEach((it, k) => {
+      if (it.g) return;
+      const next = notes.slice(k + 1).find((x) => !x.g);
+      if (next?.c) it.p.forEach(([l]) => { if (next.p.some(([m]) => m === l)) arc(it.x + 10, lineY(l) + (it.up ? 7 : -7), next.x + 2, lineY(l) + (it.up ? 7 : -7), !it.up); });
+      if (!next && after?.c) {
+        carry.ties = it.p.map(([l]) => l).filter((l) => after.p.some(([m]) => m === l));
+        carry.ties.forEach((l) => arc(it.x + 10, lineY(l) + (it.up ? 7 : -7), Math.max(right - 1, it.x + 18), lineY(l) + (it.up ? 7 : -7), !it.up));
+      }
+      for (let j = 0; j < (it.e || 0) && open.length; j++) {
+        const from = open.pop(), above = side(Math.max(0, from), k), y2 = edge(it, above);
+        if (from < 0) arc(left - 4, y2, it.x + 6, y2, above);
+        else arc(notes[from].x + 6, edge(notes[from], above), it.x + 6, y2, above);
+      }
+      for (let j = 0; j < (it.s || 0); j++) open.push(k);
+    });
+    open.forEach((from) => {
+      const k = Math.max(0, from);
+      if (!notes[k]) return;
+      const above = side(k, notes.length - 1), y = edge(notes[k], above);
+      arc(from < 0 ? left - 4 : notes[k].x + 6, y, right - 2, y, above);
+    });
+    carry.slurs = open.map(() => 1);
+    return art;
+  }
+
+  // Señala la nota que toca y deja su renglón a la vista.
+  function pointScore() {
+    if (!score?.spots[idx]) return;
+    const { x, top, height, w, line: k } = score.spots[idx];
+    const mark = $('scoreNow');
+    mark.setAttribute('x', x - w / 2); mark.setAttribute('y', top);
+    mark.setAttribute('width', w); mark.setAttribute('height', height);
+    if (!listening && !concert) song.forEach((n, i) => score.notes[i]?.forEach((el) => el.classList.toggle('good', i < idx && !n.skipped)));
+    if (k === score.line) return;
+    score.line = k;
+    $('score').scrollTo({ top: Math.max(0, score.lines[k].y - 14), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+
+  // Con reloj (al escuchar y en el concierto), una raya avanza entre nota y nota.
+  function moveScoreHead(ms) {
+    const at = score.spots[idx], next = score.spots[idx + 1];
+    if (!at) return;
+    const from = road.starts[idx], to = road.starts[idx + 1] ?? road.ends[idx];
+    const goal = next && next.line === at.line ? next.x : score.lines[at.line].end;
+    const x = at.x + (goal - at.x) * Math.max(0, Math.min(1, (ms - from) / Math.max(1, to - from)));
+    const head = $('scoreHead');
+    head.setAttribute('visibility', 'visible');
+    head.setAttribute('x1', x); head.setAttribute('x2', x);
+    head.setAttribute('y1', at.top); head.setAttribute('y2', at.top + at.height);
+  }
+
+  function markScore(i) {
+    if (!score) return;
+    score.notes[i]?.forEach((el) => el.classList.add(song[i].result));
+    const spot = score.spots[i];
+    if (!spot || song[i].result === 'good') return;
+    const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    t.setAttribute('class', `mark ${song[i].result}`);
+    t.setAttribute('x', spot.x); t.setAttribute('y', spot.top + spot.height + 4);
+    t.textContent = RESULTS[song[i].result].mark;
+    $('scorePage').firstElementChild.appendChild(t);
+  }
+
   // En el juego de afinar no hay reloj: la partitura se desliza hasta la nota que toca y espera.
   function glideToNote() {
     cancelAnimationFrame(glideRaf);
@@ -1470,6 +1981,7 @@
   }
   addEventListener('resize', () => {
     if (!road || $('lanesPanel').classList.contains('hidden')) return;
+    if (score) { if (score.width !== $('score').clientWidth) drawScore(score.bars); return; }
     road.height = $('road').clientHeight;
     drawRoad(road.pos);
   });
@@ -1609,6 +2121,7 @@
     } else n.result = n.wrongMs >= n.window.need ? 'other' : 'missed';
     $('curDetected').textContent = RESULTS[n.result].live;
     road.items.forEach((it) => { if (it.i === i) markItem(it); });
+    markScore(i);
   }
 
   function closeConcert() {
