@@ -76,6 +76,18 @@
   .rest { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: center;
     background: rgba(14,16,32,.6); border: 1px dashed #4A5180; border-radius: 10px; color: var(--muted); font-size: 14px; }
 
+  /* Concierto: la raya blanca es «ahora» y las notas siguen bajando con su resultado. */
+  #game.concert #curDetected { display: block; font-size: 17px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+  .concert #road { border-bottom-color: var(--panel2); }
+  .nowLine { position: absolute; left: 0; right: 0; height: 3px; margin-bottom: -1px; background: #fff; z-index: 1; }
+  .chip.hit { opacity: 1; box-shadow: inset 0 0 0 4px #fff, 0 0 14px 2px #fff; }
+  .chip.judged { opacity: 1; }
+  .chip.judged:not(.good) { background: var(--panel2) !important; color: var(--ink); box-shadow: inset 0 0 0 2px var(--warn); }
+  #conMap { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 6px; }
+  #conMap span { background: var(--panel2); border: 2px solid var(--warn); border-radius: 8px; padding: 4px 6px; font-size: 14px; font-weight: 700; }
+  #conMap span.good { background: var(--ok); border-color: var(--ok); color: #0E1020; }
+  #conStars { font-size: 40px; line-height: 1; color: var(--mi); letter-spacing: 4px; }
+
   /* Resumen */
   table { width: 100%; border-collapse: collapse; font-size: 15px; }
   th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #2A2E4A; }
@@ -149,6 +161,13 @@
           <option value="55">Sol grave</option>
         </select>
       </label>
+      <label>Velocidad del concierto
+        <select id="speed">
+          <option value="50">Muy despacio (50 %)</option>
+          <option value="75" selected>Despacio (75 %)</option>
+          <option value="100">Normal (100 %)</option>
+        </select>
+      </label>
     </div>
     <p id="oldPiece" class="hidden" role="status" style="margin: 10px 0 0; color: var(--warn)">Esta partitura se añadió con una versión anterior de Afina y pueden faltarle notas, como las notitas de adorno, o sobrarle las del piano. Añádela otra vez con «🎼 Añadir partitura».</p>
     <div id="customBox" class="hidden" style="margin-top: 10px">
@@ -173,12 +192,14 @@
     <p class="muted" id="importMsg" role="status" style="margin: 8px 0 0"></p>
     <div class="row" style="margin-top: 12px">
       <button class="primary big" id="startBtn">▶ Empezar</button>
+      <button class="big" id="concertBtn">🎸 Concierto</button>
       <button class="big" id="listenBtn">🔊 Escuchar</button>
       <button id="tuneBtn">🎻 Afinar las cuerdas</button>
       <label style="flex-direction: row; align-items: center; gap: 8px">
         <input type="checkbox" id="speakerMusic"> Suena música por el altavoz
       </label>
     </div>
+    <p class="muted" style="margin: 8px 0 0">En «Empezar», cada nota te espera hasta que la afinas. En «Concierto» las notas pasan solas y al final ves cómo ha ido.</p>
     <p class="muted" id="err" style="margin: 8px 0 0"></p>
   </section>
 
@@ -226,6 +247,23 @@
       <tbody id="sumBody"></tbody>
     </table>
     <div class="row" style="margin-top: 12px"><button class="primary" id="againBtn">Otra vez</button></div>
+  </section>
+
+  <!-- Resultado del concierto -->
+  <section class="panel hidden" id="concertSummary">
+    <h2 id="conTitle" style="margin: 0 0 8px; font-size: 20px"></h2>
+    <div id="conStars" role="img"></div>
+    <p id="conHead" style="margin: 10px 0 0; font-size: 18px"></p>
+    <div id="conMap"></div>
+    <p class="muted" id="conLegend" style="margin: 0"></p>
+    <div id="conPractice">
+      <h3 style="margin: 14px 0 4px; font-size: 17px">Para repasar</h3>
+      <ul id="conTips" style="margin: 0; padding-left: 20px; line-height: 1.5"></ul>
+    </div>
+    <div class="row" style="margin-top: 14px">
+      <button class="primary big" id="conAgainBtn">🎸 Otra vez</button>
+      <button id="conBackBtn">Volver</button>
+    </div>
   </section>
 
   <!-- Acompañamiento -->
@@ -697,7 +735,7 @@
     $('myPieces').hidden = !pieces.length;
   }
   renderPieces();
-  ['song', 'tol', 'ref', 'drone'].forEach((k) => { const v = store.get(k, null); if (v !== null) $(k).value = v; });
+  ['song', 'tol', 'ref', 'drone', 'speed'].forEach((k) => { const v = store.get(k, null); if (v !== null) $(k).value = v; });
   $('customNotes').value = store.get('custom', $('customNotes').value);
   $('speakerMusic').checked = store.get('speaker', '0') === '1';
   if ($('song').selectedIndex < 0) $('song').value = 'estrellita';
@@ -709,7 +747,7 @@
   };
   toggleCustom();
   $('song').addEventListener('change', () => selectSong($('song').value));
-  ['tol', 'ref', 'drone'].forEach((k) => $(k).addEventListener('change', () => store.set(k, $(k).value)));
+  ['tol', 'ref', 'drone', 'speed'].forEach((k) => $(k).addEventListener('change', () => store.set(k, $(k).value)));
   $('customNotes').addEventListener('input', () => store.set('custom', $('customNotes').value));
   $('speakerMusic').addEventListener('change', () => store.set('speaker', $('speakerMusic').checked ? '1' : '0'));
 
@@ -1047,7 +1085,7 @@
     tuneAllDone(false);
     tuneHint('Pulsa «Empezar a afinar» y toca las cuerdas al aire, de una en una.');
     renderStrings();
-    ['setup', 'accPanel', 'summary'].forEach((id) => $(id).classList.add('hidden'));
+    ['setup', 'accPanel', 'summary', 'concertSummary'].forEach((id) => $(id).classList.add('hidden'));
     $('tuner').classList.remove('hidden');
   }
 
@@ -1153,10 +1191,11 @@
     return notes;
   }
 
-  async function start() {
+  // Prepara la pieza elegida y el micro. Devuelve false (y el aviso en pantalla) si no se puede.
+  async function openGame() {
     stopListening();
     const notes = pickedNotes();
-    if (!notes) return;
+    if (!notes) return false;
     song = notes;
     ref = parseFloat($('ref').value);
     tol = parseFloat($('tol').value);
@@ -1167,7 +1206,7 @@
       tauMin = Math.floor(ctx.sampleRate / Math.max(1500, midiToFreq(top + 1, ref)));
     } catch (e) {
       $('err').textContent = 'No se pudo abrir el micrófono: ' + (e.message || e.name);
-      return;
+      return false;
     }
     startDrone(parseInt($('drone').value, 10) || 0);
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
@@ -1175,6 +1214,11 @@
     $('summary').classList.add('hidden');
     $('game').classList.remove('hidden');
     $('lanesPanel').classList.remove('hidden');
+    return true;
+  }
+
+  async function start() {
+    if (!await openGame()) return;
     buildRoad(song, pickedPlay(song));
     reset();
     loop();
@@ -1236,6 +1280,8 @@
     renderNote(); glideToNote();
   }
 
+  const noteKey = (n) => n.name + (n.fing ? ' · ' + (n.fing.finger === 0 ? 'al aire ' + STRINGS[n.fing.string].name : 'dedo ' + n.fing.finger + ' en ' + STRINGS[n.fing.string].name) : '');
+
   function finish() {
     stopMic();
     $('game').classList.add('hidden');
@@ -1246,7 +1292,7 @@
     song.forEach((n) => {
       if (n.ornament) { ornaments.push(n); return; }
       if (!n.skipped && n.time < 2500) quick++;
-      const key = n.name + (n.fing ? ' · ' + (n.fing.finger === 0 ? 'al aire ' + STRINGS[n.fing.string].name : 'dedo ' + n.fing.finger + ' en ' + STRINGS[n.fing.string].name) : '');
+      const key = noteKey(n);
       const e = byName.get(key) || { key, count: 0, cents: [], time: 0 };
       e.count++; e.time += n.time; e.cents.push(...n.readings);
       byName.set(key, e);
@@ -1310,11 +1356,12 @@
     cancelAnimationFrame(glideRaf);
     const steps = followPlay(notes, play);
     const noteAt = new Map(steps);
-    const starts = [];
+    const starts = [], ends = [];
     steps.forEach(([at, i]) => { starts[i] ??= at; });
+    play.forEach(([at, dur]) => { const i = noteAt.get(at); ends[i] = Math.max(ends[i] ?? 0, at + dur); });
     const events = play.map(([at, dur, midi]) => {
-      const n = notes[noteAt.get(at)].all.find((x) => x.midi === midi);
-      return { at, end: at + dur, midi, name: n?.name || NAMES12[midi % 12], fing: n ? n.fing : fingering(midi) };
+      const i = noteAt.get(at), n = notes[i].all.find((x) => x.midi === midi);
+      return { i, at, end: at + dur, midi, name: n?.name || NAMES12[midi % 12], fing: n ? n.fing : fingering(midi) };
     });
     // Notas que no tienen un sonido propio (ligaduras raras): se reparten el hueco hasta la siguiente.
     const songEnd = Math.max(...events.map((e) => e.end));
@@ -1324,7 +1371,8 @@
       while (j < notes.length && starts[j] === undefined) j++;
       const from = starts[i - 1] ?? 0, step = ((starts[j] ?? songEnd) - from) / (j - i + 1);
       starts[i] = from + step;
-      n.all.forEach((x) => events.push({ at: starts[i], end: starts[i] + step, midi: x.midi, name: x.name, fing: x.fing }));
+      ends[i] = starts[i] + step;
+      n.all.forEach((x) => events.push({ i, at: starts[i], end: starts[i] + step, midi: x.midi, name: x.name, fing: x.fing }));
     });
     events.sort((x, y) => x.at - y.at);
 
@@ -1345,7 +1393,7 @@
     const durs = play.map((x) => x[1]).sort((x, y) => x - y);
     const scale = Math.max(0.07, Math.min(0.2, 28 / durs[Math.floor(durs.length / 10)]));
     $('road').replaceChildren();
-    road = { items, starts, scale, pos: starts[0], longest: Math.max(...items.map((x) => x.end - x.at), 0), height: $('road').clientHeight };
+    road = { items, starts, ends, scale, pos: starts[0], longest: Math.max(...items.map((x) => x.end - x.at), 0), height: $('road').clientHeight };
   }
 
   function makeItem(it) {
@@ -1371,10 +1419,20 @@
       lab.append(f, n);
       el.appendChild(lab);
       it.lab = lab; it.slack = h - labH;
+      it.el = el; markItem(it);
     }
     it.h = h;
     $('road').appendChild(el);
     return el;
+  }
+
+  // En el concierto, cada recuadro lleva el resultado de su nota.
+  function markItem(it) {
+    const res = concert && song[it.i]?.result;
+    if (!res || !it.el) return;
+    it.el.classList.remove('hit');
+    it.el.classList.add('judged', res);
+    it.lab.querySelector('.f').textContent = RESULTS[res].mark;
   }
 
   // Dibuja la partitura en el milisegundo pos; now es el momento que se resalta.
@@ -1420,6 +1478,204 @@
     $('hint').textContent = text;
     $('hint').style.color = color || 'var(--ink)';
   }
+
+  // ---------- Concierto: las notas pasan solas ----------
+  const RESULTS = {
+    good: { mark: '✓', live: '✓ ¡Afinada!', legend: 'afinada' },
+    low: { mark: '↑', live: '↑ Un poco baja', legend: 'había que subirla' },
+    high: { mark: '↓', live: '↓ Un poco alta', legend: 'había que bajarla' },
+    other: { mark: '✕', live: '✕ Sonaba otra', legend: 'sonaba otra nota' },
+    missed: { mark: '○', live: '○ No la he oído', legend: 'no se oyó a tiempo' },
+  };
+  const COUNT_IN = 4;         // pulsos antes de la primera nota
+  const EARLY_MS = 150, LATE_MS = 300; // una nota vale aunque entre un poco antes o después
+  const MIC_LAG_MS = 80;      // lo que tarda, más o menos, el sonido en llegar al programa
+  const SAME_NOTE_CENTS = 75; // más lejos de esto ya es otra nota
+  const NOW_PX = 150;         // altura de la raya de «ahora»
+  let concert = null;
+
+  async function startConcert() {
+    if (concert) return;
+    $('concertBtn').disabled = $('conAgainBtn').disabled = true;
+    let ok = false;
+    try { ok = await openGame(); } finally { $('concertBtn').disabled = $('conAgainBtn').disabled = false; }
+    if (!ok) { showConcertSetup(); return; }
+    const speed = $('speed').value / 100;
+    const play = pickedPlay(song).map(([at, dur, midi]) => [at / speed, dur / speed, midi]);
+    $('concertSummary').classList.add('hidden');
+    ['game', 'lanesPanel'].forEach((id) => $(id).classList.add('listening', 'concert'));
+    buildRoad(song, play);
+    const line = document.createElement('div');
+    line.className = 'nowLine';
+    line.style.bottom = NOW_PX + 'px';
+    $('road').appendChild(line);
+
+    const windows = noteWindows(song, road);
+    song.forEach((n, i) => { n.result = null; n.window = windows[i]; n.hitMs = n.wrongMs = 0; n.readings = []; });
+    const beat = 60000 / LISTEN_BPM / speed;
+    concert = { t0: performance.now() + COUNT_IN * beat, beat, counted: COUNT_IN + 1, first: 0, end: Math.max(...road.ends) + LATE_MS + MIC_LAG_MS + 200 };
+    idx = 0; prevMidi = null; lastFrame = 0;
+    renderNote();
+    scrollTo(0, 0);
+    concertLoop();
+  }
+
+  // Entre qué momentos se escucha cada nota. Si la de al lado es la misma, no se pisan.
+  function noteWindows(notes, { starts, ends }) {
+    const scored = notes.map((n, i) => i).filter((i) => !notes[i].ornament);
+    const same = (i, j) => j !== undefined && notes[i].all.some((a) => notes[j].all.some((b) => a.midi === b.midi));
+    return notes.map((n, i) => {
+      const k = scored.indexOf(i);
+      if (k < 0) return null;
+      return {
+        from: starts[i] - (same(i, scored[k - 1]) ? 0 : EARLY_MS),
+        to: same(i, scored[k + 1]) ? Math.max(ends[i], starts[i] + 1) : ends[i] + LATE_MS,
+        need: Math.max(60, Math.min(250, (ends[i] - starts[i]) * 0.4)),
+        around: [notes[scored[k - 1]], notes[scored[k + 1]]].filter(Boolean),
+      };
+    });
+  }
+
+  function click(high) {
+    const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
+    o.frequency.value = high ? 1600 : 1100;
+    g.gain.setValueAtTime(0.3, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+    o.connect(g).connect(ctx.destination);
+    o.start(t); o.stop(t + 0.07);
+  }
+
+  function concertLoop() {
+    rafId = requestAnimationFrame(concertLoop);
+    const now = performance.now(), ms = now - concert.t0;
+    if (ms < 0) {
+      const left = Math.ceil(-ms / concert.beat);
+      if (left < concert.counted) {
+        concert.counted = left;
+        click(left === COUNT_IN);
+        $('curDetected').textContent = `Prepárate… ${left}`;
+      }
+    } else if (concert.counted) {
+      concert.counted = 0;
+      $('curDetected').textContent = '¡Ya!';
+    }
+    while (idx + 1 < song.length && road.starts[idx + 1] <= ms) { idx++; renderNote(); }
+    if (now - lastFrame >= 30) {
+      const dt = Math.min(now - lastFrame, GRACE_MS);
+      lastFrame = now;
+      concertListen(ms - MIC_LAG_MS, dt);
+    }
+    if (ms >= concert.end) { finishConcert(); return; }
+    drawRoad(ms - NOW_PX / road.scale, ms);
+  }
+
+  function concertListen(t, dt) {
+    while (concert.first < song.length && (!song[concert.first].window || song[concert.first].window.to < t)) judge(concert.first++);
+    const open = [];
+    for (let i = concert.first; i < song.length; i++) {
+      const w = song[i].window;
+      if (!w) continue;
+      if (w.from > t) break;
+      if (w.to >= t) open.push(song[i]);
+    }
+    if (!open.length) return;
+    analyser.getFloatTimeDomainData(buf);
+    const r = detectPitch(buf, ctx.sampleRate, tauMin, tauMax, nsdf);
+    const single = r.clarity >= 0.85 ? r.freq : 0;
+    if (open.some((n) => n.all.length > 1)) allAnalyser.getFloatFrequencyData(spectrum);
+    const hits = new Set();
+    open.forEach((n) => {
+      const want = midiToFreq(n.midi, ref);
+      const f = n.all.length > 1 ? findPitch(spectrum, ctx.sampleRate, want) : single;
+      const cents = f ? 1200 * Math.log2(f / want) : 0;
+      if (f && Math.abs(cents) <= SAME_NOTE_CENTS) {
+        n.hitMs += dt;
+        n.readings.push(cents);
+        if (Math.abs(cents) <= tol) hits.add(n);
+      } else if (single && !n.window.around.some((o) => o.all.some((x) => Math.abs(freqToMidi(single, ref) - x.midi) < 1))) {
+        // Si lo que suena es la nota de al lado, va a destiempo: no es una nota equivocada.
+        n.wrongMs += dt;
+      }
+    });
+    road.items.forEach((it) => { if (it.el && it.lab && !song[it.i].result) it.el.classList.toggle('hit', hits.has(song[it.i])); });
+  }
+
+  function judge(i) {
+    const n = song[i];
+    if (!n.window) return;
+    if (n.hitMs >= n.window.need) {
+      const cents = median(n.readings);
+      n.result = Math.abs(cents) <= tol ? 'good' : cents < 0 ? 'low' : 'high';
+    } else n.result = n.wrongMs >= n.window.need ? 'other' : 'missed';
+    $('curDetected').textContent = RESULTS[n.result].live;
+    road.items.forEach((it) => { if (it.i === i) markItem(it); });
+  }
+
+  function closeConcert() {
+    stopMic();
+    concert = null;
+    ['game', 'lanesPanel'].forEach((id) => { $(id).classList.remove('listening', 'concert'); $(id).classList.add('hidden'); });
+  }
+
+  function showConcertSetup() {
+    $('concertSummary').classList.add('hidden');
+    $('setup').classList.remove('hidden');
+  }
+
+  function practiceTip(notes) {
+    const count = (res) => notes.filter((n) => n.result === res).length;
+    const n = notes[0], bad = notes.filter((x) => x.result !== 'good').length;
+    const main = ['low', 'high', 'other', 'missed'].sort((a, b) => count(b) - count(a))[0];
+    const open = n.fing && n.fing.finger === 0;
+    const what = {
+      low: open ? 'la cuerda está baja: afínala antes de tocar' : 'súbela un poco, acerca el dedo al puente',
+      high: open ? 'la cuerda está alta: afínala antes de tocar' : 'bájala un poco, acerca el dedo a la voluta',
+      other: 'sonaba otra nota: mira bien la cuerda y el dedo',
+      missed: 'no se oyó a tiempo: prueba más despacio',
+    }[main];
+    return `${noteKey(n)}: ${what} (${bad} de ${notes.length})`;
+  }
+
+  // También vale si se para a la mitad: cuenta lo que se ha tocado hasta ahí.
+  function finishConcert() {
+    const scored = song.filter((n) => n.window), done = scored.filter((n) => n.result);
+    closeConcert();
+    if (!done.length) { showConcertSetup(); return; }
+    const good = done.filter((n) => n.result === 'good').length, share = good / done.length;
+    const stars = share >= 0.9 ? 3 : share >= 0.7 ? 2 : share >= 0.4 ? 1 : 0;
+    const silent = done.every((n) => n.result === 'missed');
+    $('conTitle').textContent = ['¡Has llegado hasta el final!', '¡Buen trabajo!', '¡Muy bien!', '¡Bravo, qué concierto!'][stars];
+    if (silent) $('conTitle').textContent = '¿Dónde está el violín?';
+    else if (!stars && done.length < scored.length) $('conTitle').textContent = '¡Buen intento!';
+    $('conStars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+    $('conStars').setAttribute('aria-label', `${stars} de 3 estrellas`);
+    $('conHead').textContent = silent ? 'No he oído el violín. Acerca el móvil y prueba otra vez.' : `${good} de ${done.length} notas afinadas y a tiempo.`
+      + (done.length < scored.length ? ` Has parado en la nota ${done.length} de ${scored.length}.` : '')
+      + (song.length > scored.length ? ' Las notitas de adorno no cuentan.' : '');
+    $('conMap').replaceChildren(...done.map((n) => {
+      const el = document.createElement('span');
+      el.className = n.result;
+      el.textContent = `${n.name} ${RESULTS[n.result].mark}`;
+      return el;
+    }));
+    $('conLegend').textContent = Object.entries(RESULTS).filter(([k]) => done.some((n) => n.result === k))
+      .map(([, v]) => `${v.mark} ${v.legend}`).join(' · ');
+    const groups = new Map();
+    done.forEach((n) => groups.set(noteKey(n), [...(groups.get(noteKey(n)) || []), n]));
+    const bad = (g) => g.filter((n) => n.result !== 'good').length;
+    const worst = [...groups.values()].filter(bad).sort((a, b) => bad(b) - bad(a)).slice(0, 3);
+    $('conPractice').classList.toggle('hidden', !worst.length || silent);
+    $('conTips').replaceChildren(...worst.map((g) => {
+      const li = document.createElement('li');
+      li.textContent = practiceTip(g);
+      return li;
+    }));
+    $('concertSummary').classList.remove('hidden');
+    scrollTo(0, 0);
+  }
+
+  // Con la pantalla apagada o en otra app no se oye nada: se acaba el concierto.
+  document.addEventListener('visibilitychange', () => { if (document.hidden && concert) finishConcert(); });
 
   function median(arr) {
     const s = [...arr].sort((a, b) => a - b);
@@ -1552,7 +1808,10 @@
   $('startBtn').addEventListener('click', start);
   $('listenBtn').addEventListener('click', listen);
   $('customNotes').addEventListener('input', stopListening);
-  $('stopBtn').addEventListener('click', () => (listening ? stopListening() : stop()));
+  $('stopBtn').addEventListener('click', () => (listening ? stopListening() : concert ? finishConcert() : stop()));
+  $('concertBtn').addEventListener('click', startConcert);
+  $('conAgainBtn').addEventListener('click', startConcert);
+  $('conBackBtn').addEventListener('click', showConcertSetup);
   $('skipBtn').addEventListener('click', () => advance(true));
   $('restartBtn').addEventListener('click', reset);
   $('refBtn').addEventListener('click', playRef);
