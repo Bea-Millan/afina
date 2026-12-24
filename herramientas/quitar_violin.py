@@ -2,6 +2,10 @@
 # requires-python = ">=3.11,<3.14"
 # dependencies = ["audio-separator[cpu]==0.49.2", "torch>=2.6,<3", "imageio-ffmpeg>=0.6"]
 #
+# [tool.uv]
+# # Solo la usan los modelos Demucs, que aquí no hacen falta, y para instalarla hay que tener un compilador.
+# override-dependencies = ["diffq; sys_platform == 'ninguna'", "diffq-fixed; sys_platform == 'ninguna'"]
+#
 # [[tool.uv.index]]
 # name = "pytorch-cpu"
 # url = "https://download.pytorch.org/whl/cpu"
