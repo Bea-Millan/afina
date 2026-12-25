@@ -38,6 +38,10 @@ Las notas de violín de `www/violin` vienen de [VSCO 2 Community Edition](https:
 
 Los símbolos musicales son de la fuente [Bravura](https://github.com/steinbergmedia/bravura), © Steinberg Media Technologies GmbH, con licencia SIL OFL 1.1.
 
+### Estudiar unos compases
+
+Con «Desde el compás» y «Hasta el compás», o tocándolos en la partitura con «👆 Elegir en la partitura», se estudia solo ese trozo en «Empezar», «Concierto» y «Escuchar». «🔁 Repetir» lo repite sin parar en «Empezar» y «Escuchar»; al pulsar «Parar» sale el resumen de la última vuelta entera. Cada pieza recuerda sus compases. En «Empezar» también se va a otro compás con «◀ Compás» y «Compás ▶», o tocándolo en la partitura. Una nota ligada desde antes del trozo no se pide.
+
 ### Los colores
 
 La nota que toca cambia de color y de signo mientras suena: verde ✓ afinada, roja ↑ baja, azul ↓ alta y gris ✕ otra nota. Los mismos colores salen en el medidor y en el resultado del concierto.
