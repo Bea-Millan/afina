@@ -193,7 +193,13 @@
           <option value="10">Difícil (±10)</option>
         </select>
       </label>
-      <label>Bordón
+      <label>Cuerda al aire (pizzicato)
+        <select id="pizz">
+          <option value="">No</option>
+          <option value="1">Sí, suena antes de tocar</option>
+        </select>
+      </label>
+      <label>Bordón (nota grave de fondo)
         <select id="drone">
           <option value="">Sin bordón</option>
           <option value="57">La grave</option>
@@ -215,6 +221,8 @@
         </select>
       </label>
     </div>
+    <p class="muted" style="margin: 10px 0 0"><b>Cuerda al aire:</b> en «Empezar», cada vez que toca un Sol, un Re, un La o un Mi, la app pellizca esa cuerda para que lo compares con el tuyo.</p>
+    <p class="muted" style="margin: 6px 0 0"><b>Bordón:</b> una nota grave que suena todo el rato, como en una gaita. Mejor con auriculares.</p>
     <p id="oldPiece" class="hidden" role="status" style="margin: 10px 0 0; color: var(--warn)">Esta partitura se añadió con una versión anterior de Afina y pueden faltarle notas, como las notitas de adorno, o sobrarle las del piano. Añádela otra vez con «🎼 Añadir partitura».</p>
     <p id="noScore" class="hidden" role="status" style="margin: 10px 0 0; color: var(--warn)">Para ver esta pieza en la partitura, añádela otra vez con «🎼 Añadir partitura». Mientras tanto se ve con las cuerdas.</p>
     <div id="customBox" class="hidden" style="margin-top: 10px">
@@ -877,7 +885,7 @@
     $('myPieces').hidden = !pieces.length;
   }
   renderPieces();
-  ['song', 'tol', 'ref', 'drone', 'speed', 'view'].forEach((k) => { const v = store.get(k, null); if (v !== null) $(k).value = v; });
+  ['song', 'tol', 'ref', 'drone', 'pizz', 'speed', 'view'].forEach((k) => { const v = store.get(k, null); if (v !== null) $(k).value = v; });
   $('customNotes').value = store.get('custom', $('customNotes').value);
   $('speakerMusic').checked = store.get('speaker', '0') === '1';
   if ($('song').selectedIndex < 0) $('song').value = 'estrellita';
@@ -934,7 +942,7 @@
   $('toBar').addEventListener('change', () => { const v = +$('toBar').value; setRange(Math.min(v, +$('fromBar').value), v); });
   $('wholeBtn').addEventListener('click', () => setRange(0, $('toBar').options.length - 1));
   $('song').addEventListener('change', () => selectSong($('song').value));
-  ['tol', 'ref', 'drone', 'speed', 'view'].forEach((k) => $(k).addEventListener('change', () => store.set(k, $(k).value)));
+  ['tol', 'ref', 'drone', 'pizz', 'speed', 'view'].forEach((k) => $(k).addEventListener('change', () => store.set(k, $(k).value)));
   $('view').addEventListener('change', () => toggleCustom());
   $('customNotes').addEventListener('input', () => { store.set('custom', $('customNotes').value); renderRange(); });
   $('speakerMusic').addEventListener('change', () => store.set('speaker', $('speakerMusic').checked ? '1' : '0'));
@@ -1053,6 +1061,7 @@
     stream?.getTracks().forEach((t) => t.stop());
     stream = null;
     stopDrone();
+    pluckSrc?.stop(); pluckSrc = null;
     $('micState').textContent = 'Micro apagado';
     try { wakeLock?.release(); } catch {}
     wakeLock = null;
@@ -1096,6 +1105,47 @@
     ignoreUntil = performance.now() + secs * 1000 + 200;
     inTuneSince = null;
     clearHold();
+  }
+
+  // ---------- Cuerda al aire en pizzicato ----------
+  // Como un compañero que pellizca su cuerda cuando la melodía pasa por esa nota, en cualquier octava.
+  const PLUCK_S = 0.85;        // lo que suena
+  const PLUCK_DEAF_MS = 1000;  // mientras tanto el micro no cuenta: se oiría a la propia app
+  let pluckSrc = null;
+
+  // Cuerda pellizcada: armónicos que se apagan antes cuanto más agudos, con la caja del violín alrededor.
+  function pluckBuffer(freq) {
+    const sr = ctx.sampleRate, n = Math.round(sr * PLUCK_S), out = ctx.createBuffer(1, n, sr), d = out.getChannelData(0);
+    const body = (f) => 0.35 + [[280, 60, 1], [460, 70, 0.9], [560, 80, 0.9], [1000, 300, 0.4], [2400, 700, 0.4]]
+      .reduce((a, [f0, w, g]) => a + g / (1 + ((f - f0) / w) ** 2), 0);
+    for (let k = 1; k * freq < Math.min(7000, sr / 2); k++) {
+      const f = k * freq, amp = (Math.abs(Math.sin(Math.PI * k * 0.22)) / k) * body(f), decay = 4.5 + f / 260;
+      const w = (2 * Math.PI * f) / sr;
+      for (let i = 0; i < n; i++) d[i] += amp * Math.exp((-decay * i) / sr) * Math.sin(w * i);
+    }
+    let max = 0;
+    for (let i = 0; i < n; i++) {
+      d[i] *= Math.min(1, i / (sr * 0.002)) * Math.min(1, (n - i) / (sr * 0.12)); // ni chasquido al entrar ni al salir
+      max = Math.max(max, Math.abs(d[i]));
+    }
+    for (let i = 0; i < n; i++) d[i] *= 0.6 / max;
+    return out;
+  }
+
+  // Pellizca la cuerda que se llama como la nota que toca. No lo hace si esa nota ya está sonando
+  // (repetida o detrás de una notita): el micro perdería el cambio de arco.
+  function pluckString() {
+    const n = song[idx], before = idx > 0 && prevMidi !== null ? song[idx - 1] : null;
+    const s = STRINGS.find((x) => (n.midi - x.midi) % 12 === 0);
+    if (!$('pizz').value || !s || n.ornament || needReattack || before?.ornament) return;
+    pluckSrc?.stop();
+    pluckSrc = ctx.createBufferSource();
+    pluckSrc.buffer = pluckBuffer(midiToFreq(s.midi, ref));
+    pluckSrc.connect(ctx.destination);
+    pluckSrc.start();
+    ignoreUntil = performance.now() + PLUCK_DEAF_MS + (ctx.outputLatency || 0) * 1000;
+    noteStart = ignoreUntil; // el tiempo de escuchar no cuenta como tardar
+    setHint(`Escucha la cuerda ${s.name} y toca ${n.name}`, null);
   }
 
   function playRef() {
@@ -1522,19 +1572,21 @@
     loop();
   }
 
-  function reset() {
+  function reset(ringing) {
     stats = [];
     song.forEach((n) => { n.readings = []; n.time = null; n.skipped = false; }); // sin tiempo = sin tocar
-    goTo(0);
+    goTo(0, ringing);
   }
 
   // Va a una nota cualquiera, sin borrar lo ya tocado.
-  function goTo(i) {
+  // ringing: esa misma nota todavía suena y hay que volver a tocarla.
+  function goTo(i, ringing = false) {
     idx = i; history = [];
-    needReattack = false; repeatMs = 0; movedOnSince = null; prevMidi = null; bowSinceNote = false; wrongSince = null; quietSince = null;
+    needReattack = ringing; repeatMs = 0; movedOnSince = null; prevMidi = null; bowSinceNote = false; wrongSince = null; quietSince = null;
     clearHold();
     noteStart = performance.now();
     renderNote(); glideToNote();
+    pluckString();
   }
 
   // Al compás de al lado. Hacia atrás, primero al principio del que se está tocando.
@@ -1549,10 +1601,9 @@
   function nextRound() {
     lastRound = song.map((n) => ({ ...n }));
     round++;
-    reset();
     // La última nota todavía suena: si es igual que la primera, hay que volver a tocarla.
-    needReattack = song[song.length - 1].all.some((n) => n.midi === song[0].midi);
-    ignoreUntil = performance.now() + 500;
+    reset(song[song.length - 1].all.some((n) => n.midi === song[0].midi));
+    ignoreUntil = Math.max(ignoreUntil, performance.now() + 500);
     setHint(`¡Bien! Vuelta ${round}: toca ${song[0].name}`, null);
   }
 
@@ -1579,7 +1630,7 @@
     const n = song[idx];
     const now = performance.now();
     const bowAt = earlyBowAt;
-    n.time = now - noteStart;
+    n.time = Math.max(0, now - noteStart);
     n.skipped = !!skipped;
     const prev = n;
     idx++;
@@ -1602,6 +1653,7 @@
       heldMs = now - bowAt; lastInTune = now;
     }
     renderNote(); glideToNote();
+    pluckString();
   }
 
   const noteKey = (n) => n.name + (n.fing ? ' · ' + (n.fing.finger === 0 ? 'al aire ' + STRINGS[n.fing.string].name : 'dedo ' + n.fing.finger + ' en ' + STRINGS[n.fing.string].name) : '');
@@ -2660,7 +2712,7 @@
   $('conAgainBtn').addEventListener('click', startConcert);
   $('conBackBtn').addEventListener('click', showConcertSetup);
   $('skipBtn').addEventListener('click', () => advance(true));
-  $('restartBtn').addEventListener('click', reset);
+  $('restartBtn').addEventListener('click', () => reset());
   $('refBtn').addEventListener('click', playRef);
   $('barBack').addEventListener('click', () => barStep(-1));
   $('barNext').addEventListener('click', () => barStep(1));

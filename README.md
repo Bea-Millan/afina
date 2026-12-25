@@ -42,6 +42,10 @@ Los símbolos musicales son de la fuente [Bravura](https://github.com/steinbergm
 
 Con «Desde el compás» y «Hasta el compás», o tocándolos en la partitura con «👆 Elegir en la partitura», se estudia solo ese trozo en «Empezar», «Concierto» y «Escuchar». «🔁 Repetir» lo repite sin parar en «Empezar» y «Escuchar»; al pulsar «Parar» sale el resumen de la última vuelta entera. Cada pieza recuerda sus compases. En «Empezar» también se va a otro compás con «◀ Compás» y «Compás ▶», o tocándolo en la partitura. Una nota ligada desde antes del trozo no se pide.
 
+### Cuerda al aire y bordón
+
+Con «Cuerda al aire (pizzicato)», en «Empezar» la app pellizca la cuerda que se llama como la nota que toca (Sol, Re, La o Mi, en cualquier octava) para compararla de oído. Mientras suena, alrededor de un segundo, el micro no cuenta, y ese tiempo no suma en el resumen. No suena en las notas repetidas, ni en las notitas de adorno ni justo después de una. En «Concierto» no se usa: el micro confundiría el pizzicato con el violín. El «Bordón» es otra cosa: una nota grave que suena todo el rato.
+
 ### Los colores
 
 La nota que toca cambia de color y de signo mientras suena: verde ✓ afinada, roja ↑ baja, azul ↓ alta y gris ✕ otra nota. Los mismos colores salen en el medidor y en el resultado del concierto.
