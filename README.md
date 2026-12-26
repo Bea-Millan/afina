@@ -30,8 +30,6 @@ En la app, «🎼 Añadir partitura» importa MusicXML (`.musicxml`, `.xml` o `.
 
 «🔊 Escuchar» toca la pieza elegida con notas grabadas de un violín y el ritmo y la velocidad de la partitura (90 negras por minuto si no la dice), con dobles cuerdas y sin hacer las repeticiones. Los silencios de más de 3 segundos se acortan. Mientras suena se ven la nota, el dedo y las cuerdas, deslizándose con el sonido: cada recuadro mide lo que dura su nota y los silencios son huecos. En el juego de afinar los recuadros miden lo mismo, pero la partitura espera a que la nota esté afinada. Las partituras importadas antes de que existiera el botón no guardaron el ritmo: hay que añadirlas otra vez.
 
-Para partituras en papel o PDF, la app recomienda [Andromr](https://github.com/aicelen/Andromr), que las convierte en el propio móvil. En el ordenador está `herramientas/fotos_a_musicxml.py`.
-
 ### Las cuerdas o la partitura
 
 En «Qué se ve» se elige entre las cuatro cuerdas, con recuadros que miden lo que dura cada nota, y la partitura en pentagrama. Las dos valen para «Empezar», «Concierto» y «Escuchar». El pentagrama se dibuja en la propia app a partir del MusicXML: notas, silencios, alteraciones, ligaduras, dobles cuerdas, adornos, trinos, staccato y repeticiones (se ven, pero no se hacen). No salen matices, arcos ni digitaciones. Las partituras importadas antes de la versión 14 no guardaron lo necesario: hay que añadirlas otra vez.
