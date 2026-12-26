@@ -678,17 +678,17 @@
   // o = puntillos, u = grupo irregular (3 = tresillo), p = [[línea, alteración], …], i = qué nota
   // de la pieza es, c = sigue ligada de la anterior, g = adorno, b = barra, s y e = empieza y acaba
   // ligadura, m = trino o staccato. En el compás, q = cambios de velocidad: [[negra, negras por minuto], …]. Los silencios no se guardan: son los huecos.
-  const TYPES = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125 };
+  const TYPES = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125, '64th': 0.0625 };
   const drawPitches = (notes) => notes.map((n) => [n.line, n.alter]).sort((a, b) => a[0] - b[0]);
 
   // Figura y puntillos de una duración en negras.
   function figure(d) {
-    for (const y of [4, 2, 1, 0.5, 0.25, 0.125]) {
+    for (const y of [4, 2, 1, 0.5, 0.25, 0.125, 0.0625]) {
       if (Math.abs(d - y) < 0.02) return { y, o: 0 };
       if (Math.abs(d - y * 1.5) < 0.02) return { y, o: 1 };
       if (Math.abs(d - (y * 2) / 3) < 0.02) return { y, o: 0, u: 3 };
     }
-    return { y: [4, 2, 1, 0.5, 0.25].find((y) => y <= d) || 0.125, o: 0 };
+    return { y: [4, 2, 1, 0.5, 0.25, 0.125].find((y) => y <= d) || 0.0625, o: 0 };
   }
 
   function drawItem(notes, divisions, nextStart, id) {
@@ -2135,10 +2135,10 @@
   const glyph = (id, x, y, size = 1) => `<use href="#m${id}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${0.04 * size})"/>`;
   const line = (x1, y1, x2, y2, w) => `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke-width="${w}"/>`;
 
-  // Los silencios que llenan un hueco.
-  function restsBetween(at, to) {
+  // Los silencios que llenan un hueco. Los menores que min no se cuentan.
+  function restsBetween(at, to, min = 0.04) {
     const out = [];
-    while (to - at > 0.1) {
+    while (to - at > min) {
       const fig = figure(to - at);
       // Un hueco sin figura propia se llena con la mayor que quepa.
       const d = fig.u ? (fig.y * 2) / 3 : fig.y * (fig.o ? 1.5 : 1);
@@ -2149,10 +2149,10 @@
   }
 
   // Las notas de un compás y sus silencios, en orden.
-  function barItems(bar) {
+  function barItems(bar, min = 0.1) {
     const out = [];
     let at = 0;
-    const fill = (to) => restsBetween(at, to).forEach((r) => { out.push(r); at = r.a + r.d; });
+    const fill = (to) => restsBetween(at, to, min).forEach((r) => { out.push(r); at = r.a + r.d; });
     bar.it.forEach((it) => {
       fill(it.a);
       if (!it.g) at = it.a + it.d;
@@ -2379,7 +2379,7 @@
 
   function drawRest(it) {
     const dots = Array.from({ length: it.o || 0 }, (_, k) => `<circle cx="${it.x + 15 + k * 5}" cy="15" r="2"/>`).join('');
-    return glyph('r' + it.y, it.x, it.y === 4 ? 10 : 20) + dots;
+    return glyph('r' + Math.max(0.125, it.y), it.x, it.y === 4 ? 10 : 20) + dots;
   }
 
   function drawNote(it, reach) {
@@ -2394,7 +2394,7 @@
       for (let m = 40; m <= l; m += 2) art += `<rect x="${x - 3.5}" y="${lineY(m) - 0.6}" width="${w + 7}" height="1.2"/>`;
       for (let m = 28; m >= l; m -= 2) art += `<rect x="${x - 3.5}" y="${lineY(m) - 0.6}" width="${w + 7}" height="1.2"/>`;
       art += glyph(it.g || it.y < 2 ? 'h1' : it.y === 4 ? 'h4' : 'h2', x, y, size);
-      for (let d = 0; d < (it.o || 0); d++) art += `<circle cx="${(it.x + w + 5 + d * 5).toFixed(1)}" cy="${y - (l % 2 === 0 ? 5 : 0)}" r="2"/>`;
+      for (let d = 0; d < (it.o || 0); d++) art += `<circle cx="${(it.x + w + (it.y === 4 ? 10 : 5) + d * 5).toFixed(1)}" cy="${y - (l % 2 === 0 ? 5 : 0)}" r="2"/>`;
       reach(y - 6); reach(y + 6);
     });
     it.acc.forEach(([l, alter], k) => { art += glyph(`a${Math.max(-2, Math.min(2, alter))}`, it.x - (k + 1) * 10 * size - 1, lineY(l), size); });
@@ -2403,7 +2403,7 @@
       const end = it.stemEnd ?? (up ? highest(it) - STEM * size : lowest(it) + STEM * size);
       art += `<g stroke="currentColor">${line(x, from, x, end, it.g ? 0.9 : 1.2)}${it.g ? line(x - 5, end + 13, x + 7, end + 4, 0.9) : ''}</g>`;
       if (it.g) art += glyph('fu1', x - 0.5, end, size);
-      else if (it.y < 1 && it.stemEnd === undefined) art += glyph((up ? 'fu' : 'fd') + Math.round(Math.log2(1 / it.y)), x - 0.6, end);
+      else if (it.y < 1 && it.stemEnd === undefined) art += glyph((up ? 'fu' : 'fd') + Math.min(3, Math.round(Math.log2(1 / it.y))), x - 0.6, end);
       it.tip = end;
       reach(end);
     }
@@ -2530,7 +2530,7 @@
   // len = lo que debería medir; src = qué compás era al abrir, para no descolocar las otras partes.
   const LOWEST_MIDI = STRINGS[0].midi, HIGHEST_MIDI = 100; // Sol3 y Mi7
   const TUPLET = { 3: 2 / 3, 5: 4 / 5, 6: 2 / 3, 7: 4 / 7 };
-  const FIGURE_NAMES = { 4: 'redonda', 2: 'blanca', 1: 'negra', 0.5: 'corchea', 0.25: 'semicorchea', 0.125: 'fusa' };
+  const FIGURE_NAMES = { 4: 'redonda', 2: 'blanca', 1: 'negra', 0.5: 'corchea', 0.25: 'semicorchea', 0.125: 'fusa', 0.0625: 'semifusa' };
   const KEY_NAMES = ['Do mayor / la menor', 'Sol mayor / mi menor', 'Re mayor / si menor', 'La mayor / fa♯ menor', 'Mi mayor / do♯ menor', 'Si mayor / sol♯ menor',
     'Fa♯ mayor / re♯ menor', 'Do♯ mayor / la♯ menor'];
   const FLAT_NAMES = ['', 'Fa mayor / re menor', 'Si♭ mayor / sol menor', 'Mi♭ mayor / do menor', 'La♭ mayor / fa menor', 'Re♭ mayor / si♭ menor', 'Sol♭ mayor / mi♭ menor', 'Do♭ mayor / la♭ menor'];
@@ -2569,7 +2569,7 @@
   function toEdit(bars) {
     return bars.map((bar, b) => {
       const { it, ...rest } = structuredClone(bar);
-      const seq = barItems({ it, len: bar.len });
+      const seq = barItems({ it, len: bar.len }, 0.04);
       if (seq.every((x) => x.g)) seq.push(...restsBetween(0, bar.len));
       seq.forEach((x) => { delete x.a; delete x.i; });
       return { ...rest, src: b, seq };
@@ -2739,7 +2739,7 @@
     renderDraft();
     $('song').scrollIntoView({ block: 'center' });
   }
-  const badBars = () => editing.bars.filter((b) => Math.abs(barLength(b.seq) - b.len) > 0.11);
+  const badBars = () => editing.bars.filter((b) => Math.abs(barLength(b.seq) - b.len) > 0.04);
   function saveEditor() {
     const { from, bars } = editing, old = pieces.find((p) => 'p:' + p.id === from);
     if (old && !editing.undo.length && !editing.resumed) { closeEditor(); return; }
@@ -2831,7 +2831,7 @@
     // Los textos.
     $('edWhat').textContent = `Compás ${bar.n ?? b + 1} · ` + (it.rest ? 'silencio' : it.p.map(pitchName).join(' + '))
       + (it.g ? ' · notita de adorno' : ` · ${lengthName(it.d).replace(/^una /, '')}`) + (it.c ? ' · unida a la anterior' : '');
-    const off = barLength(bar.seq) - bar.len, wrong = Math.abs(off) > 0.11;
+    const off = barLength(bar.seq) - bar.len, wrong = Math.abs(off) > 0.04;
     $('edNote').textContent = editing.msg || (wrong ? `En este compás ${off > 0 ? 'sobra' : 'falta'} ${lengthName(Math.abs(off))}.` : '');
     $('edNote').classList.toggle('bad', editing.msg ? !!editing.msgBad : wrong);
 
@@ -3036,7 +3036,7 @@
       const note = { p: structuredClone(from?.p || [[33, alterHere([b, k], 33)]]), y, d, ...(o && { o }), ...(u && { u }) };
       // Con el compás ya lleno, se sigue escribiendo en el siguiente si está vacío, o en uno nuevo.
       const next = editing.bars[b + 1];
-      if (after && k === bar.seq.length - 1 && barLength(bar.seq) > bar.len - 0.11 && (!next || next.seq.every((x) => x.rest))) {
+      if (after && k === bar.seq.length - 1 && barLength(bar.seq) > bar.len - 0.04 && (!next || next.seq.every((x) => x.rest))) {
         if (!next) addBar(b + 1);
         editing.bars[b + 1].seq.unshift(note);
         editing.sel = [b + 1, 0, 0];
