@@ -2964,9 +2964,12 @@
     }
     // Si hay más o menos compases, los que se habían elegido para estudiar ya no son los mismos.
     if (old && old.score.length !== piece.score.length) { delete chosen['p:' + old.id]; store.set('ranges', JSON.stringify(chosen)); }
+    const recorded = old && recording?.piece === old.name ? recording.file : null;
+    if (old) forgetRecording(old.name);
     dropDraft();
     closeEditor();
     selectSong('p:' + piece.id);
+    if (recorded) addRecording(recorded); // los compases pueden haberse movido: se casa otra vez
     $('importMsg').textContent = `«${name}» guardada${old ? '' : ' en «Mis partituras»'}.`;
   }
   function quitEditor() {
