@@ -567,7 +567,7 @@
   // o = puntillos, u = grupo irregular (3 = tresillo), p = [[línea, alteración], …], i = qué nota
   // de la pieza es, c = sigue ligada de la anterior, g = adorno, b = barra, s y e = empieza y acaba
   // ligadura, m = trino o staccato. Los silencios no se guardan: son los huecos.
-  const TYPES = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125 };
+  const TYPES = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125, '64th': 0.0625 };
   const drawPitches = (notes) => notes.map((n) => [n.line, n.alter]).sort((a, b) => a[0] - b[0]);
 
   // Figura y puntillos de una duración en negras.
@@ -2272,7 +2272,7 @@
       for (let m = 40; m <= l; m += 2) art += `<rect x="${x - 3.5}" y="${lineY(m) - 0.6}" width="${w + 7}" height="1.2"/>`;
       for (let m = 28; m >= l; m -= 2) art += `<rect x="${x - 3.5}" y="${lineY(m) - 0.6}" width="${w + 7}" height="1.2"/>`;
       art += glyph(it.g || it.y < 2 ? 'h1' : it.y === 4 ? 'h4' : 'h2', x, y, size);
-      for (let d = 0; d < (it.o || 0); d++) art += `<circle cx="${(it.x + w + 5 + d * 5).toFixed(1)}" cy="${y - (l % 2 === 0 ? 5 : 0)}" r="2"/>`;
+      for (let d = 0; d < (it.o || 0); d++) art += `<circle cx="${(it.x + w + (it.y === 4 ? 10 : 5) + d * 5).toFixed(1)}" cy="${y - (l % 2 === 0 ? 5 : 0)}" r="2"/>`;
       reach(y - 6); reach(y + 6);
     });
     it.acc.forEach(([l, alter], k) => { art += glyph(`a${Math.max(-2, Math.min(2, alter))}`, it.x - (k + 1) * 10 * size - 1, lineY(l), size); });
@@ -2281,7 +2281,7 @@
       const end = it.stemEnd ?? (up ? highest(it) - STEM * size : lowest(it) + STEM * size);
       art += `<g stroke="currentColor">${line(x, from, x, end, it.g ? 0.9 : 1.2)}${it.g ? line(x - 5, end + 13, x + 7, end + 4, 0.9) : ''}</g>`;
       if (it.g) art += glyph('fu1', x - 0.5, end, size);
-      else if (it.y < 1 && it.stemEnd === undefined) art += glyph((up ? 'fu' : 'fd') + Math.round(Math.log2(1 / it.y)), x - 0.6, end);
+      else if (it.y < 1 && it.stemEnd === undefined) art += glyph((up ? 'fu' : 'fd') + Math.min(3, Math.round(Math.log2(1 / it.y))), x - 0.6, end);
       it.tip = end;
       reach(end);
     }

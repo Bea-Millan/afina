@@ -73,7 +73,7 @@ Las fotos y partituras de cada usuario no se suben al repo.
 
 ## Obras que vienen con la app
 
-`piezas/` guarda en MusicXML siete obras transcritas de ediciones en dominio público. La app las lee de `www/piezas.js`, que se rehace con `node herramientas/piezas_a_js.js` (necesita Playwright con Chromium) después de cambiar una partitura o el lector de la app (`parseScore`, `PIECE_FORMAT`).
+`piezas/` guarda en MusicXML las obras transcritas de ediciones en dominio público. La app las lee de `www/piezas.js`, que se rehace con `node herramientas/piezas_a_js.js` (necesita Playwright con Chromium) después de cambiar una partitura o el lector de la app (`parseScore`, `PIECE_FORMAT`).
 
 | Obra | Edición de la que sale |
 | --- | --- |
@@ -82,8 +82,11 @@ Las fotos y partituras de cada usuario no se suben al repo.
 | Seitz, Concierto n.º 2, op. 13, 3.er mov. | Carl Fischer, 1904 |
 | Seitz, Concierto n.º 5, op. 22, 1.er y 3.er mov. | Carl Fischer |
 | Vivaldi, Concierto en la menor, op. 3 n.º 6, 1.er y 3.er mov. | T. Nachéz, Schott, 1912 |
+| Händel, Sonata en fa mayor, HWV 370, cuatro movimientos | F. A. Gevaert ([IMSLP 11695](https://imslp.org/wiki/Special:ImagefromIndex/11695)) |
+| Händel, Sonata en re mayor, HWV 371, cuatro movimientos | F. A. Gevaert ([IMSLP 11693](https://imslp.org/wiki/Special:ImagefromIndex/11693)) |
+| Fiocco, Allegro | A. Bent y N. O’Neill, Schott, 1910 ([IMSLP 31670](https://imslp.org/wiki/Special:ImagefromIndex/31670)) |
 
-Solo llevan notas y ritmo: sin arcos, ligaduras de expresión, matices, trinos ni digitación de la edición. Los compases en los que solo toca la orquesta son silencios, y se han quitado las introducciones y los finales sin violín. La numeración de compases cuenta esas introducciones. En la Gavota falta el adorno del compás 17. En la Bourrée no se hace el da capo. Las ediciones no dan metrónomo: la velocidad (`<sound tempo>`) la hemos puesto nosotros.
+Solo llevan notas y ritmo: sin arcos, ligaduras de expresión, matices, trinos ni digitación de la edición. Los compases en los que solo toca la orquesta son silencios, y se han quitado las introducciones y los finales sin violín. La numeración de compases cuenta esas introducciones. En la Gavota falta el adorno del compás 17. En la Bourrée no se hace el da capo. En las sonatas de Händel se han dejado fuera las versiones adornadas («ossia», «Double»), las cadencias y las notitas con que acaban los trinos. Las ediciones no dan metrónomo: la velocidad (`<sound tempo>`) la hemos puesto nosotros.
 
 Solo se añaden obras de dominio público, y siempre desde una edición que también lo sea.
 

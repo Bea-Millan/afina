@@ -10,6 +10,8 @@ const { chromium } = require('playwright');
 const PIECES = [
   'martini-gavota', 'bach-bourree', 'seitz-concierto-2-mov-3', 'seitz-concierto-5-mov-1',
   'seitz-concierto-5-mov-3', 'vivaldi-la-menor-mov-1', 'vivaldi-la-menor-mov-3',
+  'handel-sonata-fa-1', 'handel-sonata-fa-2', 'handel-sonata-fa-3', 'handel-sonata-fa-4',
+  'handel-sonata-re-1', 'handel-sonata-re-2', 'handel-sonata-re-3', 'handel-sonata-re-4', 'fiocco-allegro',
 ];
 const root = path.join(__dirname, '..');
 
