@@ -69,6 +69,22 @@ Al lado de cada pieza deja el `.musicxml` y un `… - revisar.html` con la foto 
 
 Las fotos y partituras de cada usuario no se suben al repo.
 
+## Obras que vienen con la app
+
+`piezas/` guarda en MusicXML siete obras transcritas de ediciones en dominio público. La app las lee de `www/piezas.js`, que se rehace con `node herramientas/piezas_a_js.js` (necesita Playwright con Chromium) después de cambiar una partitura o el lector de la app (`parseScore`, `PIECE_FORMAT`).
+
+| Obra | Edición de la que sale |
+| --- | --- |
+| Martini, Gavota | F. Hermann, Edition Peters 7931, hacia 1891 |
+| Bach, Bourrée I y II, BWV 1009 | Bach-Gesellschaft, en la versión de [Mutopia](https://www.mutopiaproject.org) (dominio público), transportada de do a sol |
+| Seitz, Concierto n.º 2, op. 13, 3.er mov. | Carl Fischer, 1904 |
+| Seitz, Concierto n.º 5, op. 22, 1.er y 3.er mov. | Carl Fischer |
+| Vivaldi, Concierto en la menor, op. 3 n.º 6, 1.er y 3.er mov. | T. Nachéz, Schott, 1912 |
+
+Solo llevan notas y ritmo: sin arcos, ligaduras de expresión, matices, trinos ni digitación de la edición. Los compases en los que solo toca la orquesta son silencios, y se han quitado las introducciones y los finales sin violín. La numeración de compases cuenta esas introducciones. En la Gavota falta el adorno del compás 17. En la Bourrée no se hace el da capo. Las ediciones no dan metrónomo: la velocidad (`<sound tempo>`) la hemos puesto nosotros.
+
+Solo se añaden obras de dominio público, y siempre desde una edición que también lo sea.
+
 ## Quitar el violín de una grabación
 
 `herramientas/quitar_violin.py` separa el violín de una grabación en el ordenador, sin subirla a ningún sitio, y deja el acompañamiento listo para cargarlo en «Acompañamiento»:

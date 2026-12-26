@@ -183,6 +183,7 @@
           <option value="escala2">Escala de La mayor · 2 octavas</option>
           <option value="aire">Cuerdas al aire</option>
           <option value="custom">Mis notas…</option>
+          <optgroup label="Obras" id="freePieces"></optgroup>
           <optgroup label="Mis partituras" id="myPieces"></optgroup>
         </select>
       </label>
@@ -368,9 +369,10 @@
     </details>
   </section>
   <p class="muted" id="version" style="margin: 0; text-align: center">Afina · versión de desarrollo</p>
-  <p class="muted" style="margin: 0; text-align: center; font-size: 12px">Sonido de violín: VSCO 2 CE y tonejs-instruments (CC BY 3.0). Símbolos: Bravura (OFL).</p>
+  <p class="muted" style="margin: 0; text-align: center; font-size: 12px">Sonido de violín: VSCO 2 CE y tonejs-instruments (CC BY 3.0). Símbolos: Bravura (OFL). Obras: ediciones de dominio público.</p>
 </main>
 
+<script src="piezas.js"></script>
 <script>
 (() => {
   // ---------- Notas ----------
@@ -885,14 +887,20 @@
     $('myPieces').hidden = !pieces.length;
   }
   renderPieces();
+  // Obras de dominio público que vienen con la app (www/piezas.js), como las importadas.
+  const FREE = window.PIEZAS || [];
+  $('freePieces').append(...FREE.map((p) => new Option(p.name, 'l:' + p.id)));
+  $('freePieces').hidden = !FREE.length;
+  // La importada o la obra elegida, o undefined si es un ejemplo o «Mis notas».
+  const pickedPiece = (pick = $('song').value) => pieces.find((p) => 'p:' + p.id === pick) || FREE.find((p) => 'l:' + p.id === pick);
   ['song', 'tol', 'ref', 'drone', 'pizz', 'speed', 'view'].forEach((k) => { const v = store.get(k, null); if (v !== null) $(k).value = v; });
   $('customNotes').value = store.get('custom', $('customNotes').value);
   $('speakerMusic').checked = store.get('speaker', '0') === '1';
   if ($('song').selectedIndex < 0) $('song').value = 'estrellita';
   const toggleCustom = () => {
     $('customBox').classList.toggle('hidden', $('song').value !== 'custom');
-    const piece = pieces.find((p) => 'p:' + p.id === $('song').value);
-    $('delPieceBtn').classList.toggle('hidden', !piece);
+    const piece = pickedPiece();
+    $('delPieceBtn').classList.toggle('hidden', !pieces.includes(piece));
     $('oldPiece').classList.toggle('hidden', !piece || !isOld(piece));
     $('noScore').classList.toggle('hidden', !piece || isOld(piece) || !!piece.score || $('view').value !== 'score');
     renderRange();
@@ -906,7 +914,7 @@
   // Los compases de la pieza elegida, o null si se añadió cuando aún no se guardaban.
   function pickedBars(notes) {
     const pick = $('song').value;
-    const piece = pieces.find((p) => 'p:' + p.id === pick);
+    const piece = pickedPiece(pick);
     if (piece) return piece.score || null;
     return scoreFromNotes(notes, RHYTHMS[pick] || [1], KEYS[pick] || 0);
   }
@@ -1226,7 +1234,7 @@
 
   function pickedPlay(notes) {
     const pick = $('song').value;
-    const piece = pieces.find((p) => 'p:' + p.id === pick);
+    const piece = pickedPiece(pick);
     if (piece?.play?.length) return piece.play;
     return evenPlay(notes, RHYTHMS[pick] || [1]);
   }
@@ -1522,7 +1530,7 @@
   function songText() {
     const pick = $('song').value;
     return pick === 'custom' ? $('customNotes').value
-      : pick.startsWith('p:') ? pieces.find((p) => 'p:' + p.id === pick).text : SONGS[pick];
+      : pickedPiece(pick)?.text ?? SONGS[pick];
   }
 
   // Notas de la pieza elegida, o null (y el aviso en pantalla) si no se pueden leer.
@@ -2071,7 +2079,7 @@
         art += drawTuplets(cell.items, reach);
         if (cell.bar.r?.includes('b')) { bars.push(`<circle cx="${x - 1}" cy="15" r="2"/><circle cx="${x - 1}" cy="25" r="2"/>`); x += 8; }
       }
-      art += `<g stroke="currentColor">${line(x, 0, x, 40, cell.bar.r ? 2.5 : 1.2)}</g>`;
+      art += `<g stroke="currentColor">${line(x, 0, x, 40, cell.bar.r?.includes('b') ? 2.5 : 1.2)}</g>`;
       cell.x0 = x0;
     });
     if (isLast) art += `<rect x="${x + 2.5}" y="0" width="4" height="40"/>`;
