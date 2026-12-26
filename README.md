@@ -40,6 +40,14 @@ Las notas de violín de `www/violin` vienen de [VSCO 2 Community Edition](https:
 
 Los símbolos musicales son de la fuente [Bravura](https://github.com/steinbergmedia/bravura), © Steinberg Media Technologies GmbH, con licencia SIL OFL 1.1.
 
+### Corregir una partitura o escribir una nueva
+
+«✏️ Corregir esta partitura» abre la pieza elegida en un editor. Se toca una nota en el pentagrama y se cambia con los botones: altura, alteración, figura, puntillo, tresillo, silencio, ligadura de unión, notita de adorno, doble cuerda, trino y staccato. En «Compás» se añaden, copian o borran compases, y se cambian la armadura, el compás y las repeticiones; en «Pieza», el nombre y la velocidad. Los compases en los que sobra o falta tiempo salen en rojo. «🔊 Oír» toca desde el compás elegido.
+
+Una partitura importada se corrige sobre sí misma. Las obras y ejemplos que vienen con la app no se tocan: se guarda una copia en «Mis partituras». Si la partitura trae otras partes de fondo, se mueven con los compases, pero el editor no las cambia. Lo que se estaba editando se guarda solo, por si Android cierra la app. No se editan arcos, matices ni digitaciones.
+
+«📝 Escribir una nueva» empieza con ocho compases vacíos. Con «＋ Detrás» se va escribiendo, y al llenar un compás se pasa al siguiente.
+
 ### Estudiar unos compases
 
 Con «Desde el compás» y «Hasta el compás», o tocándolos en la partitura con «👆 Elegir en la partitura», se estudia solo ese trozo en «Empezar», «Concierto» y «Escuchar». «🔁 Repetir» lo repite sin parar en «Empezar» y «Escuchar»; al pulsar «Parar» sale el resumen de la última vuelta entera. Cada pieza recuerda sus compases. En «Empezar» también se va a otro compás con «◀ Compás» y «Compás ▶», o tocándolo en la partitura. Una nota ligada desde antes del trozo no se pide.
