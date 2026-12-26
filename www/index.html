@@ -79,7 +79,9 @@
     background: rgba(14,16,32,.6); border: 1px dashed #4A5180; border-radius: 10px; color: var(--muted); font-size: 14px; }
 
   /* Concierto: la raya blanca es «ahora» y las notas siguen bajando con su resultado. */
-  #game.concert #curDetected { display: block; font-size: 17px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+  #game.concert #current { gap: 10px; }
+  #game.concert #curNote { min-width: 1.9em; }
+  #game.concert #curDetected { display: block; font-size: 15px; font-weight: 700; color: var(--ink); white-space: nowrap; }
   .concert #road { border-bottom-color: var(--panel2); }
   .nowLine { position: absolute; left: 0; right: 0; height: 3px; margin-bottom: -1px; background: #fff; z-index: 1; }
   .chip.hit { opacity: 1; box-shadow: inset 0 0 0 4px #fff, 0 0 14px 2px #fff; }
@@ -257,10 +259,18 @@
         <input type="checkbox" id="again"> 🔁 Repetir estos compases sin parar (en «Empezar» y «Escuchar»)
       </label>
     </div>
+    <div id="recBox" class="hidden" style="margin-top: 12px">
+      <div class="row">
+        <button id="recBtn">🎹 Añadir la grabación del acompañamiento</button>
+        <button id="recDel" class="hidden">Quitar la grabación</button>
+        <input type="file" id="recFile" class="hidden" accept="audio/*">
+      </div>
+      <p class="muted" id="recMsg" role="status" style="margin: 8px 0 0"></p>
+    </div>
     <label id="backBox" class="hidden" style="flex-direction: row; align-items: center; gap: 8px; min-height: 44px; margin-top: 12px">
-      <input type="checkbox" id="backOn"> 🎶 Que las otras partes suenen de fondo (en «Escuchar» y «Concierto»)
+      <input type="checkbox" id="backOn"> <span id="backTxt"></span>
     </label>
-    <p id="backTip" class="muted hidden" style="margin: 0">En «Concierto», ponte auriculares: si no, el micro oye también a los demás y se confunde.</p>
+    <p id="backTip" class="muted hidden" style="margin: 0">En «Concierto», ponte auriculares, mejor con cable: si no, el micro oye también a los demás y se confunde.</p>
     <div class="row" style="margin-top: 12px">
       <button class="primary big" id="startBtn">▶ Empezar</button>
       <button class="big" id="concertBtn">🎸 Concierto</button>
@@ -682,9 +692,15 @@
       };
     });
     // Cuándo empieza cada compás, en negras. Vale para todas las partes: si en una falta o sobra algo, las demás no se descolocan.
+    // Si alguna dura lo que dice el compás, manda esa: las que se pasan están mal leídas y se aprietan.
     const barStarts = [0];
+    let full = 0;
     for (let k = 0; read.some((p) => p.measures[k]); k++) {
-      barStarts.push(barStarts[k] + Math.max(...read.map(({ measures: { [k]: m } }) => (m ? m.length / m.divisions : 0))));
+      const here = read.map((p) => p.measures[k]).filter(Boolean);
+      const [beats, type] = ['beats', 'beat-type'].map((t) => parseInt(here[0]?.measure.querySelector(`time > ${t}`)?.textContent, 10));
+      if (beats && type) full = (beats * 4) / type;
+      const lengths = here.map((m) => m.length / m.divisions);
+      barStarts.push(barStarts[k] + (lengths.find((l) => Math.abs(l - full) < 0.01) ?? Math.max(...lengths)));
     }
 
     const staffOf = (e) => e.staff || '1';
@@ -694,8 +710,9 @@
     }).map(({ name, measures, staff, first }) => {
       const out = [], cues = [], sounds = [], cueSounds = [], tempos = [], bars = [];
       let last = [];
-      measures.forEach(({ measure, divisions, events: all, tempos: marks, length }, m) => {
-        const barStart = barStarts[m]; // en negras
+      measures.forEach(({ measure, divisions: written, events: all, tempos: marks, length }, m) => {
+        const barStart = barStarts[m], barLen = barStarts[m + 1] - barStart; // en negras
+        const divisions = Math.max(written, barLen ? length / barLen : 0); // más si hay que apretarlo
         const beat = (pos) => barStart + pos / divisions;
         marks.forEach((t) => tempos.push({ at: beat(t.pos), bpm: t.bpm }));
         const here = all.filter((e) => staffOf(e) === staff);
@@ -969,6 +986,7 @@
     $('oldPiece').classList.toggle('hidden', !piece || !isOld(piece));
     $('noScore').classList.toggle('hidden', !piece || isOld(piece) || !!piece.score || $('view').value !== 'score');
     renderBack();
+    renderRecording();
     renderRange();
   };
 
@@ -1012,7 +1030,167 @@
   function renderBack() {
     $('backBox').classList.toggle('hidden', !pickedPiece()?.back);
     $('backTip').classList.toggle('hidden', !pickedPiece()?.back || !$('backOn').checked);
+    $('backTxt').textContent = `${pickedRecording() ? '🎹 Que suene la grabación' : '🎶 Que las otras partes suenen de fondo'} (en «Escuchar» y «Concierto»)`;
   }
+
+  // ---------- La grabación del acompañamiento ----------
+  // Se guarda en el móvil (IndexedDB, porque en localStorage no cabe), con el nombre de su pieza:
+  // { file, at, times }. at = momentos de la partitura en ms, como en back; times = en qué segundo de la grabación caen.
+  let recording = null; // la de la pieza elegida: además { piece, buffer }
+  let matching = null;  // mientras se casa una: { piece, worker }
+
+  function recordings(mode, run) {
+    return new Promise((ok, fail) => {
+      const open = indexedDB.open('afina', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('recordings');
+      open.onerror = () => fail(open.error);
+      open.onsuccess = () => {
+        const tx = open.result.transaction('recordings', mode), req = run(tx.objectStore('recordings'));
+        tx.oncomplete = () => { open.result.close(); ok(req.result); };
+        tx.onerror = tx.onabort = () => { open.result.close(); fail(tx.error); };
+      };
+    });
+  }
+  const pickedRecording = () => { const p = pickedPiece(); return p && recording?.piece === p.name ? recording : null; };
+
+  async function renderRecording() {
+    const piece = pickedPiece();
+    if (matching?.piece === piece) return;
+    if (matching) stopMatching();
+    $('recBox').classList.toggle('hidden', !piece);
+    $('recMsg').textContent = '';
+    if (piece && recording?.piece !== piece.name) {
+      recording = null;
+      const found = piece.back && await recordings('readonly', (s) => s.get(piece.name)).catch(() => null);
+      if (pickedPiece() !== piece || matching) return; // mientras tanto se ha elegido otra
+      if (found) recording = { ...found, piece: piece.name };
+    }
+    showRecording();
+  }
+  function showRecording() {
+    const rec = pickedRecording();
+    $('recDel').classList.toggle('hidden', !rec);
+    $('recBtn').textContent = rec ? '🎹 Cambiar la grabación' : '🎹 Añadir la grabación del acompañamiento';
+    if (rec) $('recMsg').textContent = `Grabación: ${rec.file.name}`;
+    renderBack();
+  }
+  async function forgetRecording(name) {
+    if (recording?.piece === name) recording = null;
+    await recordings('readwrite', (s) => s.delete(name)).catch(() => {});
+  }
+
+  // La partitura del acompañamiento en trocitos de media negra, como la quiere sincro.js, y en qué momento
+  // empieza cada uno. null si no trae bastantes notas para seguirlo.
+  function backSteps({ back, score }) {
+    if (!back) return null;
+    const steps = [], at = [];
+    score.forEach((bar, k) => {
+      const n = Math.max(1, Math.round(bar.len * 2)), ms = (back.bars[k + 1] - back.bars[k]) / n;
+      for (let i = 0; i < n && ms > 0; i++) { at.push(back.bars[k] + ms * i); steps.push({ ms, chroma: new Array(12).fill(0), attack: false }); }
+    });
+    at.push(back.bars[score.length]);
+    let from = 0;
+    back.notes.forEach(([start, dur, midi]) => {
+      while (from < steps.length && at[from + 1] <= start + 5) from++;
+      for (let i = from; i < steps.length && at[i] < start + dur - 5; i++) {
+        const { ms } = steps[i];
+        steps[i].chroma[midi % 12] += (Math.min(at[i] + ms, start + dur) - Math.max(at[i], start)) / ms;
+        if (Math.abs(at[i] - start) < ms * 0.1) steps[i].attack = true;
+      }
+    });
+    const sounds = (x) => x.chroma.some((c) => c);
+    if (steps.filter(sounds).length < steps.length * 0.6) return null;
+    const first = steps.findIndex(sounds), last = steps.findLastIndex(sounds);
+    return { steps: steps.slice(first, last + 1), at: at.slice(first, last + 2) };
+  }
+
+  function stopMatching() {
+    matching.worker?.terminate();
+    matching = null;
+    $('recBtn').disabled = false;
+  }
+
+  const MATCH_MIN = 0.5; // medido: la partitura buena pasa de 0,7 y una que no es se queda por debajo de 0,4
+  async function addRecording(file) {
+    const piece = pickedPiece(), score = piece && backSteps(piece);
+    if (!score) {
+      $('recMsg').textContent = 'Esta partitura no trae las notas del acompañamiento, y sin ellas no puedo seguir la grabación. Hace falta un MusicXML con el violín y el piano. Si ya lo tienes, añádelo otra vez.';
+      return;
+    }
+    stopListening();
+    const me = matching = { piece, worker: null };
+    $('recBtn').disabled = true;
+    $('recMsg').textContent = 'Abriendo la grabación…';
+    let problem = 'No puedo leer esa grabación. Prueba con mp3, m4a, flac o wav.';
+    try {
+      ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+      const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+      const rate = 22050, mono = new OfflineAudioContext(1, Math.ceil(buffer.duration * rate), rate), src = mono.createBufferSource();
+      src.buffer = buffer;
+      src.connect(mono.destination);
+      src.start();
+      const audio = (await mono.startRendering()).getChannelData(0);
+      if (matching !== me) return;
+      problem = 'Esta grabación no encaja con la partitura. Comprueba que es la misma pieza y que suena entera. Si la partitura tiene repeticiones o saltos, tienen que venir escritos uno detrás de otro.';
+      const { times, match } = await new Promise((ok, fail) => {
+        me.worker = new Worker('sincro.js');
+        me.worker.onerror = () => fail(new Error('worker'));
+        me.worker.onmessage = ({ data }) => {
+          if (data.error) fail(new Error(data.error));
+          else if (data.times) ok(data);
+          else $('recMsg').textContent = `Siguiendo al pianista… ${Math.round(data.progress * 100)} %`;
+        };
+        me.worker.postMessage({ audio, rate, steps: score.steps }, [audio.buffer]);
+      });
+      if (matching !== me) return;
+      if (match < MATCH_MIN) throw new Error('no encaja');
+      problem = 'No queda sitio en el móvil para guardar la grabación.';
+      const data = { file, at: score.at, times };
+      await recordings('readwrite', (s) => s.put(data, piece.name));
+      if (matching !== me) return;
+      recording = { ...data, piece: piece.name, buffer };
+      $('backOn').checked = true;
+      store.set('back', '1');
+      stopMatching();
+      showRecording();
+      $('recMsg').textContent = `Listo: «${file.name}» ya va con la partitura. Pulsa «Escuchar» para comprobarlo.`;
+    } catch {
+      if (matching !== me) return;
+      stopMatching();
+      $('recMsg').textContent = problem;
+    }
+  }
+
+  // De un momento de la partitura (ms) al de la grabación (ms).
+  function inRecording({ at, times }, ms) {
+    const last = at.length - 1;
+    if (ms < at[0] || ms > at[last]) {
+      const pace = (times[last] - times[0]) / (at[last] - at[0]), end = ms < at[0] ? 0 : last;
+      return (times[end] + (ms - at[end]) * pace) * 1000;
+    }
+    let i = 0, j = last;
+    while (j - i > 1) { const m = (i + j) >> 1; if (at[m] <= ms) i = m; else j = m; }
+    return (times[i] + ((ms - at[i]) / (at[j] - at[i])) * (times[j] - times[i])) * 1000;
+  }
+  async function recordingBuffer(rec) {
+    return (rec.buffer ??= await ctx.decodeAudioData(await rec.file.arrayBuffer()));
+  }
+
+  $('recBtn').addEventListener('click', () => $('recFile').click());
+  $('recFile').addEventListener('change', () => {
+    const file = $('recFile').files[0];
+    $('recFile').value = '';
+    if (file) addRecording(file);
+  });
+  $('recDel').addEventListener('click', async () => {
+    const rec = pickedRecording();
+    if (!rec || !confirm(`¿Quitar la grabación «${rec.file.name}»?`)) return;
+    stopListening();
+    await forgetRecording(rec.piece);
+    $('recMsg').textContent = '';
+    showRecording();
+  });
+
   $('backOn').checked = store.get('back', '0') === '1';
   $('backOn').addEventListener('change', () => { store.set('back', $('backOn').checked ? '1' : '0'); renderBack(); });
 
@@ -1049,6 +1227,7 @@
       $('importMsg').textContent = 'No queda sitio para guardar la partitura. Quita alguna que ya no uses.';
       return;
     }
+    if (old) forgetRecording(name); // la partitura puede haber cambiado: hay que casarla otra vez
     selectSong('p:' + id);
     $('importMsg').textContent = `«${name}» ${old ? 'actualizada' : 'añadida'}: ${text.split(' ').filter((t) => t[0] !== '(').length} notas`
       + (text.includes('(') ? ` y ${text.split('(').length - 1} de adorno` : '')
@@ -1087,6 +1266,7 @@
     const p = pieces.find((x) => 'p:' + x.id === $('song').value);
     if (!p || !confirm(`¿Quitar «${p.name}» de Afina?`)) return;
     savePieces(pieces.filter((x) => x !== p));
+    forgetRecording(p.name);
     selectSong('estrellita');
     $('importMsg').textContent = `«${p.name}» quitada.`;
   });
@@ -1322,13 +1502,28 @@
     }), []);
   }
 
-  // Las otras partes, si se han pedido: { play, others }. Aquí los silencios de play van enteros, y los
+  // Las otras partes, si se han pedido: { play, others, rec }. rec, si hay grabación: { recording, from, to, beat },
+  // con los segundos en que empieza y acaba lo elegido y lo que dura una negra al principio, en ms. Aquí los silencios de play van enteros, y los
   // dos empiezan a la vez. own dice qué notas de play se tocan; from y to, los compases, si se han elegido.
   function pickedBack(play, own, from, to) {
     const back = $('backOn').checked && pickedPiece()?.back;
     if (!back) return null;
     const mine = play.filter(own).map(([at, dur, midi]) => [at + (back.gaps.findLast(([g]) => g <= at)?.[1] ?? 0), dur, midi]);
     if (!mine.length) return null;
+    const recording = pickedRecording();
+    if (recording) {
+      const at = (ms) => inRecording(recording, ms);
+      const zero = from === undefined ? Math.min(at(mine[0][0]), recording.times[0] * 1000) : at(Math.min(back.bars[from], mine[0][0]));
+      const { len } = pickedPiece().score[from ?? 0], bar = from ?? 0;
+      return {
+        play: mine.map(([x, dur, midi]) => [Math.round(at(x) - zero), Math.round(at(x + dur) - at(x)), midi]),
+        others: [],
+        rec: {
+          recording, from: zero / 1000, to: to === undefined ? null : at(back.bars[to + 1]) / 1000,
+          beat: (at(back.bars[bar + 1]) - at(back.bars[bar])) / len,
+        },
+      };
+    }
     const start = from === undefined ? -Infinity : back.bars[from] - 5, end = to === undefined ? Infinity : back.bars[to + 1] - 5;
     const others = back.notes.filter(([at]) => at >= start && at < end);
     const zero = Math.min(mine[0][0], from === undefined ? others[0]?.[0] ?? 0 : back.bars[from]);
@@ -1418,10 +1613,13 @@
     ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
     ctx.resume();
     $('listenBtn').disabled = true;
+    const rec = back?.rec;
+    let recorded = null;
     try {
       await loadViolin();
+      if (rec) recorded = await recordingBuffer(rec.recording);
     } catch {
-      $('err').textContent = 'No se ha podido cargar el sonido del violín. Prueba otra vez.';
+      $('err').textContent = 'No se ha podido cargar el sonido. Prueba otra vez.';
       return;
     } finally {
       $('listenBtn').disabled = false;
@@ -1429,8 +1627,17 @@
     if (listening || stream || $('setup').classList.contains('hidden')) return; // mientras cargaba se ha ido a otra cosa
     const { out, bow } = openStage();
     const t0 = ctx.currentTime + LEAD_S;
-    const end = t0 + Math.max(...[...play, ...(back?.others || [])].map(([at, dur]) => at + dur)) / 1000 + 0.9; // que se apague la última
+    const recEnd = rec ? (rec.to ?? recorded.duration) - rec.from : 0;
+    const end = t0 + Math.max(recEnd, ...[...play, ...(back?.others || [])].map(([at, dur]) => (at + dur) / 1000)) + 0.9; // que se apague la última
     const me = listening = { out, timer: 0, raf: 0, lock: null };
+    if (rec) {
+      const src = ctx.createBufferSource(), g = ctx.createGain();
+      src.buffer = recorded;
+      src.connect(g).connect(out);
+      src.start(t0 + Math.max(0, -rec.from), Math.max(0, rec.from));
+      if (rec.to !== null) g.gain.setTargetAtTime(0, t0 + recEnd, 0.08);
+      src.stop(end);
+    }
 
     const steps = followPlay(notes, play);
     let step = 0, skew = null;
@@ -2506,7 +2713,7 @@
     let part = null;
     try {
       part = await openGame();
-      if (part?.back) await loadViolin().catch(() => { part.back = null; }); // sin sonido de fondo, pero hay concierto
+      if (part?.back && !part.back.rec) await loadViolin().catch(() => { part.back = null; }); // sin sonido de fondo, pero hay concierto
     } finally { $('concertBtn').disabled = $('conAgainBtn').disabled = false; }
     if (!part) { showConcertSetup(); return; }
     if (!stream) return; // mientras cargaba el sonido se ha pulsado «Parar»
@@ -2523,9 +2730,16 @@
 
     const windows = noteWindows(song, road);
     song.forEach((n, i) => { n.result = null; n.window = windows[i]; n.hitMs = n.wrongMs = 0; n.readings = []; });
-    const beat = 60000 / LISTEN_BPM / speed;
+    const rec = part.back?.rec, beat = (rec?.beat || 60000 / LISTEN_BPM) / speed;
     concert = { t0: performance.now() + COUNT_IN * beat, beat, counted: COUNT_IN + 1, first: 0, end: Math.max(...road.ends) + LATE_MS + MIC_LAG_MS + 200 };
-    if (part.back) {
+    if (rec) {
+      // Aquí con un <audio>, que sabe ir más despacio sin cambiar el tono.
+      const audio = new Audio(URL.createObjectURL(rec.recording.file));
+      audio.preservesPitch = true;
+      audio.playbackRate = speed;
+      audio.currentTime = Math.max(0, rec.from);
+      concert.rec = { audio, speed, from: Math.max(0, rec.from), at: (Math.max(0, -rec.from) * 1000) / speed, asked: 0 };
+    } else if (part.back) {
       const { out, bow } = openStage();
       const t0 = ctx.currentTime + (concert.t0 - performance.now()) / 1000 - (ctx.outputLatency || 0);
       const tick = playTrack(slow(part.back.others), t0, BACK_VOLUME, bow);
@@ -2563,9 +2777,27 @@
     o.start(t); o.stop(t + 0.07);
   }
 
+  // Las notas van con la grabación: esperan a que empiece a sonar y luego siguen su reloj.
+  function followRecording(now) {
+    const { audio, speed, from, at } = concert.rec;
+    if (now - concert.t0 < at) return;
+    if (!concert.rec.asked) { concert.rec.asked = now; audio.play().catch(() => {}); }
+    const heard = ((audio.currentTime - from) * 1000) / speed;
+    if (audio.ended) return;
+    if (heard < 10) {
+      if (now - concert.rec.asked < 3000) concert.t0 = now - at;
+      else { audio.pause(); concert.rec = null; $('curDetected').textContent = 'Sin grabación'; }
+      return;
+    }
+    const real = now - at - heard, off = real - concert.t0;
+    concert.t0 += Math.abs(off) > 80 ? off : off * 0.05;
+  }
+
   function concertLoop() {
     rafId = requestAnimationFrame(concertLoop);
-    const now = performance.now(), ms = now - concert.t0;
+    const now = performance.now();
+    if (concert.rec) followRecording(now);
+    const ms = now - concert.t0;
     if (ms < 0) {
       const left = Math.ceil(-ms / concert.beat);
       if (left < concert.counted) {
@@ -2636,6 +2868,7 @@
 
   function closeConcert() {
     stopMic();
+    if (concert.rec) { concert.rec.audio.pause(); URL.revokeObjectURL(concert.rec.audio.src); }
     if (concert.back) { clearInterval(concert.back.timer); closeStage(concert.back.out); }
     concert = null;
     ['game', 'lanesPanel'].forEach((id) => { $(id).classList.remove('listening', 'concert'); $(id).classList.add('hidden'); });

@@ -54,7 +54,13 @@ La nota que toca cambia de color y de signo mientras suena: verde ✓ afinada, r
 
 ### Concierto
 
-En «🎸 Concierto» las notas bajan solas al ritmo de la partitura, tras cuatro pulsos de cuenta atrás, al 50, 75 o 100 % de la velocidad. Nada se para si una nota falla. Cada una vale si suena desde un poco antes hasta 0,3 s después de su sitio, y se puntúa la afinación mediana según la exigencia elegida. Al final (o al pulsar «Parar») salen las estrellas, el resultado de cada nota y tres cosas que repasar. Las notitas de adorno se ven pero no cuentan, y en dos notas iguales seguidas no se comprueba el cambio de arco. El acompañamiento no va sincronizado.
+En «🎸 Concierto» las notas bajan solas al ritmo de la partitura, tras cuatro pulsos de cuenta atrás, al 50, 75 o 100 % de la velocidad. Nada se para si una nota falla. Cada una vale si suena desde un poco antes hasta 0,3 s después de su sitio, y se puntúa la afinación mediana según la exigencia elegida. Al final (o al pulsar «Parar») salen las estrellas, el resultado de cada nota y tres cosas que repasar. Las notitas de adorno se ven pero no cuentan, y en dos notas iguales seguidas no se comprueba el cambio de arco.
+
+### Seguir a la grabación del acompañamiento
+
+Con «🎹 Añadir la grabación del acompañamiento», «Escuchar» y «Concierto» usan una grabación de verdad y las notas siguen su pulso, también cuando frena o acelera. La partitura tiene que traer las notas del acompañamiento además de las del violín (por ejemplo, el libro de piano, que lleva las dos): con las del violín solas no se sigue bien, y la app lo avisa. `www/sincro.js` compara en el móvil, en un Worker, las notas y los ataques de la grabación con la partitura, en trocitos de media negra. La grabación se guarda en el móvil (IndexedDB), una por pieza, y se quita con la pieza. Si no se parece lo bastante a la partitura, se rechaza. Las repeticiones y los saltos tienen que venir escritos seguidos.
+
+Medido con una grabación de piano de 95 compases y su partitura leída con homr: todos los compases salvo uno caen a menos de 0,1 s de una alineación de referencia hecha aparte, y ese a menos de 0,2 s. Con audio sintético de tiempos conocidos, el error máximo fue de 0,03 s.
 
 ### De fotos o PDF a MusicXML
 
