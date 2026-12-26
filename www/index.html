@@ -130,6 +130,31 @@
   .picking #score svg { cursor: pointer; }
   #score .picked { fill: #A99BFF; opacity: .45; }
 
+  /* Tocar con la pantalla tumbada: la nota a la izquierda y la música a la derecha, para que quepa todo */
+  @media (orientation: landscape) and (min-width: 700px) {
+    .playing main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); max-width: 1300px; }
+    .playing main > * { grid-column: 1 / -1; }
+    .playing main > #game { grid-column: 1; align-self: start; }
+    .playing main > #lanesPanel { grid-column: 2; }
+    .playing #curNote { min-width: 1.9em; }
+    .playing #curFinger { font-size: 22px; }
+    .playing #road { height: max(200px, calc(100vh - 146px)); }
+    .playing #score { height: max(240px, calc(100vh - 106px)); }
+  }
+  @media (orientation: landscape) and (min-width: 700px) and (max-height: 520px) {
+    .playing main > :first-child { display: none; }
+    .playing .panel { padding: 8px 12px; }
+    .playing #current { min-height: 64px; }
+    .playing #curNote { font-size: 60px; }
+    .playing #curFinger { font-size: 17px; }
+    .playing #game .row { margin-top: 6px !important; gap: 6px; }
+    .playing #curNote.chord { font-size: 34px; }
+    .playing #meter { margin-top: 0; }
+    .playing #hint { margin-top: 4px; }
+    .playing #road { height: max(200px, calc(100vh - 84px)); }
+    .playing #score { height: max(240px, calc(100vh - 44px)); }
+  }
+
   /* El editor: ocupa toda la pantalla, con la partitura arriba y los botones abajo */
   body.editing { height: 100vh; height: 100dvh; overflow: hidden; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
   .editing main { height: 100%; gap: 8px; max-width: 1000px; }
@@ -1770,7 +1795,7 @@
     $('curDetected').innerHTML = '&nbsp;';
     ['game', 'lanesPanel'].forEach((id) => $(id).classList.add('listening'));
     $('setup').classList.add('hidden');
-    ['game', 'lanesPanel'].forEach((id) => $(id).classList.remove('hidden'));
+    showGame(true);
     buildRoad(notes, play, part.bars);
     renderNote();
     follow();
@@ -1794,7 +1819,8 @@
     cancelAnimationFrame(raf);
     closeStage(out);
     lock?.release().catch(() => {});
-    ['game', 'lanesPanel'].forEach((id) => { $(id).classList.remove('listening'); $(id).classList.add('hidden'); });
+    ['game', 'lanesPanel'].forEach((id) => $(id).classList.remove('listening'));
+    showGame(false);
     $('setup').classList.remove('hidden');
   }
 
@@ -1971,6 +1997,12 @@
     return notes;
   }
 
+  // Muestra o esconde la pantalla de tocar. Tumbada va en dos columnas (.playing).
+  function showGame(on) {
+    ['game', 'lanesPanel'].forEach((id) => $(id).classList.toggle('hidden', !on));
+    document.body.classList.toggle('playing', on);
+  }
+
   // Prepara la pieza elegida y el micro. Devuelve lo que se va a tocar, o null (y el aviso en pantalla) si no se puede.
   async function openGame() {
     stopListening();
@@ -1992,8 +2024,7 @@
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
     $('setup').classList.add('hidden');
     $('summary').classList.add('hidden');
-    $('game').classList.remove('hidden');
-    $('lanesPanel').classList.remove('hidden');
+    showGame(true);
     return part;
   }
 
@@ -2048,8 +2079,7 @@
     if (lastRound) { song = lastRound; finish(); return; }
     stopMic();
     cancelAnimationFrame(glideRaf);
-    $('game').classList.add('hidden');
-    $('lanesPanel').classList.add('hidden');
+    showGame(false);
     $('setup').classList.remove('hidden');
   }
 
@@ -2099,8 +2129,7 @@
     stopMic();
     cancelAnimationFrame(glideRaf);
     const played = song.filter((n) => n.time !== null); // al ir a otro compás quedan notas sin tocar
-    $('game').classList.add('hidden');
-    $('lanesPanel').classList.add('hidden');
+    showGame(false);
     const byName = new Map();
     let quick = 0;
     const ornaments = [];
@@ -2217,8 +2246,9 @@
     const durs = play.map((x) => x[1]).sort((x, y) => x - y);
     const scale = Math.max(0.07, Math.min(0.2, 28 / durs[Math.floor(durs.length / 10)]));
     $('road').replaceChildren();
-    road = { items, starts, ends, scale, pos: starts[0], longest: Math.max(...items.map((x) => x.end - x.at), 0), height: $('road').clientHeight };
+    road = { items, starts, ends, scale, pos: starts[0], longest: Math.max(...items.map((x) => x.end - x.at), 0), height: 0 };
     showView(bars);
+    road.height = $('road').clientHeight; // después de showView: escondida mide 0 y las notas no se verían
   }
 
   function makeItem(it) {
@@ -3754,7 +3784,8 @@
     if (concert.rec) { concert.rec.audio.pause(); URL.revokeObjectURL(concert.rec.audio.src); }
     if (concert.back) { clearInterval(concert.back.timer); closeStage(concert.back.out); }
     concert = null;
-    ['game', 'lanesPanel'].forEach((id) => { $(id).classList.remove('listening', 'concert'); $(id).classList.add('hidden'); });
+    ['game', 'lanesPanel'].forEach((id) => $(id).classList.remove('listening', 'concert'));
+    showGame(false);
   }
 
   function showConcertSetup() {
