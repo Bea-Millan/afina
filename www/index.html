@@ -257,6 +257,10 @@
         <input type="checkbox" id="again"> 🔁 Repetir estos compases sin parar (en «Empezar» y «Escuchar»)
       </label>
     </div>
+    <label id="backBox" class="hidden" style="flex-direction: row; align-items: center; gap: 8px; min-height: 44px; margin-top: 12px">
+      <input type="checkbox" id="backOn"> 🎶 Que las otras partes suenen de fondo (en «Escuchar» y «Concierto»)
+    </label>
+    <p id="backTip" class="muted hidden" style="margin: 0">En «Concierto», ponte auriculares: si no, el micro oye también a los demás y se confunde.</p>
     <div class="row" style="margin-top: 12px">
       <button class="primary big" id="startBtn">▶ Empezar</button>
       <button class="big" id="concertBtn">🎸 Concierto</button>
@@ -500,14 +504,19 @@
       parseFloat(el.querySelector('per-minute')?.textContent) * unit * (el.querySelector('beat-unit-dot') ? 1.5 : 1);
   }
 
-  // De negras a milisegundos: [[inicio, duración, midi], …], empezando en la primera nota.
-  // Los silencios largos (cuando toca solo el piano) se acortan a MAX_GAP_MS.
-  function toPlay(events, tempos) {
+  // Devuelve la función que pasa de negras a milisegundos.
+  function clockOf(tempos) {
     const map = [{ at: 0, bpm: tempos[0]?.bpm || LISTEN_BPM }, ...[...tempos].sort((a, b) => a.at - b.at)];
-    const ms = (q) => map.reduce((sum, t, i) => {
+    return (q) => map.reduce((sum, t, i) => {
       const end = Math.min(q, map[i + 1]?.at ?? Infinity);
       return end > t.at ? sum + ((end - t.at) * 60000) / t.bpm : sum;
     }, 0);
+  }
+
+  // De negras a milisegundos: [[inicio, duración, midi], …], empezando en la primera nota.
+  // Los silencios largos (cuando toca solo el piano) se acortan a MAX_GAP_MS.
+  function toPlay(events, tempos) {
+    const ms = clockOf(tempos);
     let cut = events.length ? ms(events[0].at) : 0, soundEnd = 0;
     return events.map((e) => {
       const dur = ms(e.at + e.dur) - ms(e.at);
@@ -516,6 +525,26 @@
       soundEnd = Math.max(soundEnd, at + dur);
       return [Math.round(at), Math.round(dur), e.midi];
     });
+  }
+
+  // Lo que suena de fondo mientras se toca una parte: { notes, bars, gaps }, en milisegundos y con el 0
+  // en la primera nota de esa parte. notes = lo de los demás, como en play; bars = cuándo empieza cada
+  // compás; gaps = [[at, ms], …]: desde ese momento de play, cuánto se ha acortado en silencios, para
+  // devolverlos, porque en ellos tocan los demás.
+  function toBack(events, play, others, barStarts, tempos) {
+    const ms = clockOf(tempos), zero = ms(events[0].at);
+    const gaps = [];
+    events.forEach((e, i) => {
+      const cut = Math.round(ms(e.at) - zero) - play[i][0];
+      if (Math.abs(cut - (gaps[gaps.length - 1]?.[1] ?? 0)) > 5) gaps.push([play[i][0], cut]);
+    });
+    // Si varios tocan lo mismo, suena una vez.
+    const notes = new Map();
+    others.forEach((e) => {
+      const at = Math.round(ms(e.at) - zero), dur = Math.round(ms(e.at + e.dur) - ms(e.at)), key = `${at} ${e.midi}`;
+      if (!(notes.get(key)?.[1] >= dur)) notes.set(key, [at, dur, e.midi]);
+    });
+    return { notes: [...notes.values()].sort((a, b) => a[0] - b[0]), bars: barStarts.map((b) => Math.round(ms(b) - zero)), gaps };
   }
 
   // Notas guía: en los tutti se imprime en pequeño lo que toca el piano, y encima o debajo
@@ -584,9 +613,10 @@
     return bars;
   }
 
-  // Devuelve { title, parts: [{ name, text, cues, play, score }] }, con las notas en el mismo formato que
+  // Devuelve { title, parts: [{ name, text, cues, play, score, back }] }, con las notas en el mismo formato que
   // «Mis notas» y cues = compases de los que se han quitado notas guía.
-  // play = lo mismo con su ritmo, para escucharlo.
+  // play = lo mismo con su ritmo, para escucharlo. back = lo que tocan los demás (toBack), si hay alguien más.
+  // Cada pentagrama es una parte: en un arreglo para varios violines, dos pueden ir en la misma <part>.
   // Se saltan los silencios, y una ligadura de unión es una sola nota.
   // Las notitas de adorno van entre paréntesis: (Do5).
   function parseScore(xml) {
@@ -641,26 +671,43 @@
       return { events, tempos, length };
     };
 
-    const parts = [...doc.documentElement.children].filter((p) => p.tagName === 'part').map((part, i) => {
-      const info = [...doc.querySelectorAll('score-part')].find((p) => p.id === part.id);
-      const out = [], cues = [], sounds = [], tempos = [], bars = [];
-      let staff = null, last = [];
-      let divisions = 1, barStart = 0; // barStart, en negras
-      [...part.children].filter((m) => m.tagName === 'measure').forEach((measure) => {
-        const { events: all, tempos: marks, length } = readMeasure(measure);
-        divisions = parseFloat(measure.querySelector('divisions')?.textContent) || divisions;
+    const read = [...doc.documentElement.children].filter((p) => p.tagName === 'part').map((part) => {
+      let divisions = 1;
+      return {
+        name: text([...doc.querySelectorAll('score-part')].find((p) => p.id === part.id), 'part-name'),
+        measures: [...part.children].filter((m) => m.tagName === 'measure').map((measure) => {
+          divisions = parseFloat(measure.querySelector('divisions')?.textContent) || divisions;
+          return { measure, divisions, ...readMeasure(measure) };
+        }),
+      };
+    });
+    // Cuándo empieza cada compás, en negras. Vale para todas las partes: si en una falta o sobra algo, las demás no se descolocan.
+    const barStarts = [0];
+    for (let k = 0; read.some((p) => p.measures[k]); k++) {
+      barStarts.push(barStarts[k] + Math.max(...read.map(({ measures: { [k]: m } }) => (m ? m.length / m.divisions : 0))));
+    }
+
+    const staffOf = (e) => e.staff || '1';
+    const tracks = read.flatMap(({ name, measures }, i) => {
+      const staves = [...new Set(measures.flatMap((m) => m.events.filter((e) => e.tok).map(staffOf)))].sort((a, b) => a - b);
+      return staves.map((staff, k) => ({ name: name || `Parte ${i + 1}`, measures, staff, first: !k }));
+    }).map(({ name, measures, staff, first }) => {
+      const out = [], cues = [], sounds = [], cueSounds = [], tempos = [], bars = [];
+      let last = [];
+      measures.forEach(({ measure, divisions, events: all, tempos: marks, length }, m) => {
+        const barStart = barStarts[m]; // en negras
         const beat = (pos) => barStart + pos / divisions;
         marks.forEach((t) => tempos.push({ at: beat(t.pos), bpm: t.bpm }));
-        staff ??= all.find((e) => e.tok)?.staff ?? null;
-        const here = all.filter((e) => e.staff === staff);
+        const here = all.filter((e) => staffOf(e) === staff);
         const events = here.filter((e) => !e.ornament);
         const mine = events.filter((e) => e.tok && !isCue(e, events, marked));
         if (mine.length < events.filter((e) => e.tok).length) cues.push(measure.getAttribute('number'));
-        [...mine].sort((a, b) => a.start - b.start).forEach((e) => {
+        events.filter((e) => e.tok).sort((a, b) => a.start - b.start).forEach((e) => {
+          const list = mine.includes(e) ? sounds : cueSounds;
           const at = beat(e.start), dur = (e.end - e.start) / divisions;
-          const held = e.tied && sounds.findLast((x) => x.midi === e.midi && Math.abs(x.at + x.dur - at) < 0.01);
+          const held = e.tied && list.findLast((x) => x.midi === e.midi && Math.abs(x.at + x.dur - at) < 0.01);
           if (held) held.dur += dur;
-          else if (dur > 0) sounds.push({ at, dur, midi: e.midi });
+          else if (dur > 0) list.push({ at, dur, midi: e.midi });
         });
 
         // Un adorno va con la nota que le sigue o, si es el final de un trino, con la anterior.
@@ -702,7 +749,6 @@
             out.push(`(${o.notes.map((n) => n.tok).join('+')})`);
           });
 
-        barStart = beat(length);
         [...new Set(mine.map((e) => e.start))].sort((a, b) => a - b).forEach((start, k, all) => {
           const chord = new Map(mine.filter((e) => e.start === start).map((e) => [e.midi, e]));
           const notes = [...chord.values()].sort((a, b) => a.midi - b.midi);
@@ -717,14 +763,33 @@
         const starts = new Set(mine.map((e) => e.start));
         ornaments.filter((o) => !o.before && !starts.has(o.at)).forEach((o) => addOrnaments(o.at, false));
       });
-      return { name: text(info, 'part-name') || `Parte ${i + 1}`, text: out.join(' '), cues, sounds, tempos, score: bars };
+      sounds.sort((a, b) => a.at - b.at);
+      // Un pentagrama grave de más es la mano izquierda del piano: suena de fondo, pero no se ofrece para tocar.
+      const low = sounds.filter((x) => x.midi < STRINGS[0].midi).length > sounds.length / 2;
+      return { name, text: out.join(' '), cues, sounds, cueSounds, tempos, score: bars, playable: out.length > 0 && (first || !low) };
     });
     // La velocidad suele venir solo en la primera parte, pero vale para todas.
-    const tempos = parts.find((p) => p.tempos.length)?.tempos || [];
+    const tempos = tracks.find((t) => t.tempos.length)?.tempos || [];
+    const playable = tracks.filter((t) => t.playable);
     return {
       title,
-      parts: parts.filter((p) => p.text).map(({ name, text, cues, sounds, score }) => ({ name, text, cues, score, play: toPlay(sounds.sort((a, b) => a.at - b.at), tempos) })),
+      parts: partNames(playable.map((t) => t.name)).map((name, i) => {
+        const { text, cues, sounds, score } = playable[i];
+        const play = toPlay(sounds, tempos);
+        const others = tracks.flatMap((t) => (t === playable[i] ? t.cueSounds : [...t.sounds, ...t.cueSounds]));
+        return { name, text, cues, score, play, ...(others.length && sounds.length && { back: toBack(sounds, play, others, barStarts, tempos) }) };
+      }),
     };
+  }
+
+  // Las partes que se llaman igual se numeran de arriba abajo: Violín 1, Violín 2…
+  function partNames(names) {
+    const plain = (n) => n.normalize('NFD').replace(/[\u0300-\u036f.]/g, '').trim().toLowerCase();
+    return names.map((name, i) => {
+      const same = names.map((n, k) => k).filter((k) => plain(names[k]) === plain(name));
+      const n = same.indexOf(i);
+      return same.length < 2 ? name : /\d$/.test(name) ? `${name}${'abcdefgh'[n] ?? `-${n + 1}`}` : `${names[same[0]]} ${n + 1}`;
+    });
   }
 
   // [1, 2, 3, 7] -> «1-3, 7»
@@ -903,6 +968,7 @@
     $('delPieceBtn').classList.toggle('hidden', !pieces.includes(piece));
     $('oldPiece').classList.toggle('hidden', !piece || !isOld(piece));
     $('noScore').classList.toggle('hidden', !piece || isOld(piece) || !!piece.score || $('view').value !== 'score');
+    renderBack();
     renderRange();
   };
 
@@ -942,6 +1008,14 @@
     ['wholeBtn', 'againBox'].forEach((id) => $(id).classList.toggle('hidden', !range));
   }
 
+  // Las otras partes, de fondo: solo si la partitura las trae.
+  function renderBack() {
+    $('backBox').classList.toggle('hidden', !pickedPiece()?.back);
+    $('backTip').classList.toggle('hidden', !pickedPiece()?.back || !$('backOn').checked);
+  }
+  $('backOn').checked = store.get('back', '0') === '1';
+  $('backOn').addEventListener('change', () => { store.set('back', $('backOn').checked ? '1' : '0'); renderBack(); });
+
   toggleCustom();
   $('again').checked = store.get('again', '1') === '1';
   $('again').addEventListener('change', () => store.set('again', $('again').checked ? '1' : '0'));
@@ -966,12 +1040,12 @@
   }
   function selectSong(v) { stopListening(); $('song').value = v; store.set('song', v); toggleCustom(); }
 
-  function addPiece(name, { text, cues, play, score }) {
+  function addPiece(name, { text, cues, play, score, back }) {
     const id = Date.now();
     const old = pieces.some((p) => p.name === name);
     $('partBox').classList.add('hidden');
     pending = null;
-    if (!savePieces([...pieces.filter((p) => p.name !== name), { id, name, text, play, score, format: PIECE_FORMAT }])) {
+    if (!savePieces([...pieces.filter((p) => p.name !== name), { id, name, text, play, score, back, format: PIECE_FORMAT }])) {
       $('importMsg').textContent = 'No queda sitio para guardar la partitura. Quita alguna que ya no uses.';
       return;
     }
@@ -1000,7 +1074,7 @@
     if (!score.parts.length) { $('importMsg').textContent = 'Esa partitura no tiene notas.'; return; }
     if (score.parts.length === 1) { addPiece(name, score.parts[0]); return; }
     pending = { name, parts: score.parts };
-    $('partSel').replaceChildren(...score.parts.map((p, i) => new Option(`${i + 1}. ${p.name}`, i)));
+    $('partSel').replaceChildren(...score.parts.map((p, i) => new Option(`${p.name} (${p.text.split(' ').filter((t) => t[0] !== '(').length} notas)`, i)));
     $('importMsg').textContent = '';
     $('partBox').classList.remove('hidden');
   });
@@ -1248,13 +1322,27 @@
     }), []);
   }
 
-  // Lo que se va a tocar: { notes, play, bars, loop }, solo con los compases elegidos, o null
+  // Las otras partes, si se han pedido: { play, others }. Aquí los silencios de play van enteros, y los
+  // dos empiezan a la vez. own dice qué notas de play se tocan; from y to, los compases, si se han elegido.
+  function pickedBack(play, own, from, to) {
+    const back = $('backOn').checked && pickedPiece()?.back;
+    if (!back) return null;
+    const mine = play.filter(own).map(([at, dur, midi]) => [at + (back.gaps.findLast(([g]) => g <= at)?.[1] ?? 0), dur, midi]);
+    if (!mine.length) return null;
+    const start = from === undefined ? -Infinity : back.bars[from] - 5, end = to === undefined ? Infinity : back.bars[to + 1] - 5;
+    const others = back.notes.filter(([at]) => at >= start && at < end);
+    const zero = Math.min(mine[0][0], from === undefined ? others[0]?.[0] ?? 0 : back.bars[from]);
+    const shift = (list) => list.map(([at, dur, midi]) => [at - zero, dur, midi]);
+    return { play: shift(mine), others: shift(others) };
+  }
+
+  // Lo que se va a tocar: { notes, play, bars, loop, back }, solo con los compases elegidos, o null
   // (y el aviso en pantalla) si no se puede.
   function pickedPart() {
     const notes = pickedNotes();
     if (!notes) return null;
     const play = pickedPlay(notes), bars = pickedBars(notes), range = bars && pickedRange(bars);
-    if (!range) return { notes, play, bars, loop: false };
+    if (!range) return { notes, play, bars, loop: false, back: pickedBack(play, () => true) };
     const [from, to] = range;
     // Una nota ligada desde antes no cuenta: empieza fuera.
     const ids = bars.slice(from, to + 1).flatMap((b) => b.it.filter((it) => !it.c).map((it) => it.i));
@@ -1265,12 +1353,13 @@
     const first = Math.min(...ids), last = Math.max(...ids);
     const some = notes.slice(first, last + 1);
     const noteAt = new Map(followPlay(notes, play));
-    const sounds = play.filter(([at]) => noteAt.get(at) >= first && noteAt.get(at) <= last);
+    const own = ([at]) => noteAt.get(at) >= first && noteAt.get(at) <= last;
+    const sounds = play.filter(own);
     const cut = bars.slice(from, to + 1).map((b) => ({ ...b, it: b.it.map((it) => ({ ...it, i: it.i - first })) }));
     // La armadura y el compás pueden venir de más atrás.
     ['k', 't'].forEach((x) => { const b = bars.slice(0, from + 1).findLast((y) => y[x] !== undefined); if (b) cut[0][x] = b[x]; });
     return {
-      notes: some, bars: cut, loop: $('again').checked,
+      notes: some, bars: cut, loop: $('again').checked, back: pickedBack(play, own, from, to),
       play: sounds.length ? sounds.map(([at, dur, midi]) => [at - sounds[0][0], dur, midi]) : evenPlay(some, [1]),
     };
   }
@@ -1289,11 +1378,42 @@
     });
   }
 
+  const BACK_VOLUME = 0.6; // las otras partes, por debajo de la que se toca (1,3)
+
+  // Por donde sale el violín, con su sala.
+  function openStage() {
+    const out = ctx.createGain(), bow = ctx.createGain(), wet = ctx.createGain();
+    wet.gain.value = 0.25;
+    bow.connect(out).connect(ctx.destination);
+    bow.connect(makeRoom()).connect(wet).connect(out);
+    return { out, bow };
+  }
+  function closeStage(out) {
+    out.gain.setTargetAtTime(0, ctx.currentTime, 0.015); // sin chasquido
+    setTimeout(() => out.disconnect(), 150);
+  }
+
+  // Las notas se programan poco a poco: una pieza larga son cientos de sonidos.
+  // Devuelve la función que programa el segundo siguiente. t0 = cuándo suena el 0, en el reloj del audio.
+  function playTrack(play, t0, volume, bow) {
+    let next = 0;
+    return () => {
+      while (next < play.length && t0 + play[next][0] / 1000 < ctx.currentTime + 1) {
+        const [at, dur, midi] = play[next++];
+        const from = Math.max(ctx.currentTime, t0 + at / 1000);
+        const again = play.slice(next).some((x) => x[2] === midi && Math.abs(x[0] - at - dur) < 30);
+        const chord = play.filter((x) => x[0] === at).length;
+        // Dos notas iguales se separan un poco, para que se oiga el cambio de arco.
+        playViolin(midi, from, Math.max(0.06, dur / 1000 - (again ? 0.05 : 0)), volume / Math.sqrt(chord), bow);
+      }
+    };
+  }
+
   async function listen() {
     const part = pickedPart();
     if (!part) return;
     acc.pause();
-    const { notes, play } = part;
+    const { notes, back } = part, play = back?.play || part.play;
     ref = parseFloat($('ref').value);
     ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
     ctx.resume();
@@ -1307,12 +1427,9 @@
       $('listenBtn').disabled = false;
     }
     if (listening || stream || $('setup').classList.contains('hidden')) return; // mientras cargaba se ha ido a otra cosa
-    const out = ctx.createGain(), bow = ctx.createGain(), room = makeRoom(), wet = ctx.createGain();
-    wet.gain.value = 0.25;
-    bow.connect(out).connect(ctx.destination);
-    bow.connect(room).connect(wet).connect(out);
+    const { out, bow } = openStage();
     const t0 = ctx.currentTime + LEAD_S;
-    const end = t0 + Math.max(...play.map(([at, dur]) => at + dur)) / 1000 + 0.9; // que se apague la última
+    const end = t0 + Math.max(...[...play, ...(back?.others || [])].map(([at, dur]) => at + dur)) / 1000 + 0.9; // que se apague la última
     const me = listening = { out, timer: 0, raf: 0, lock: null };
 
     const steps = followPlay(notes, play);
@@ -1338,17 +1455,9 @@
     follow();
     scrollTo(0, 0);
 
-    let next = 0;
-    // Las notas se programan poco a poco: una pieza larga son cientos de sonidos.
+    const tracks = [playTrack(play, t0, 1.3, bow), ...(back ? [playTrack(back.others, t0, BACK_VOLUME, bow)] : [])];
     const tick = () => {
-      while (next < play.length && t0 + play[next][0] / 1000 < ctx.currentTime + 1) {
-        const [at, dur, midi] = play[next++];
-        const from = Math.max(ctx.currentTime, t0 + at / 1000);
-        const again = play.slice(next).some((x) => x[2] === midi && Math.abs(x[0] - at - dur) < 30);
-        const chord = play.filter((x) => x[0] === at).length;
-        // Dos notas iguales se separan un poco, para que se oiga el cambio de arco.
-        playViolin(midi, from, Math.max(0.06, dur / 1000 - (again ? 0.05 : 0)), 1.3 / Math.sqrt(chord), bow);
-      }
+      tracks.forEach((more) => more());
       if (ctx.currentTime > end) { stopListening(); if (part.loop) listen(); }
     };
     me.timer = setInterval(tick, 200);
@@ -1362,8 +1471,7 @@
     listening = null;
     clearInterval(timer);
     cancelAnimationFrame(raf);
-    out.gain.setTargetAtTime(0, ctx.currentTime, 0.015); // sin chasquido
-    setTimeout(() => out.disconnect(), 150);
+    closeStage(out);
     lock?.release().catch(() => {});
     ['game', 'lanesPanel'].forEach((id) => { $(id).classList.remove('listening'); $(id).classList.add('hidden'); });
     $('setup').classList.remove('hidden');
@@ -2396,10 +2504,15 @@
     if (concert) return;
     $('concertBtn').disabled = $('conAgainBtn').disabled = true;
     let part = null;
-    try { part = await openGame(); } finally { $('concertBtn').disabled = $('conAgainBtn').disabled = false; }
+    try {
+      part = await openGame();
+      if (part?.back) await loadViolin().catch(() => { part.back = null; }); // sin sonido de fondo, pero hay concierto
+    } finally { $('concertBtn').disabled = $('conAgainBtn').disabled = false; }
     if (!part) { showConcertSetup(); return; }
+    if (!stream) return; // mientras cargaba el sonido se ha pulsado «Parar»
     const speed = $('speed').value / 100;
-    const play = part.play.map(([at, dur, midi]) => [at / speed, dur / speed, midi]);
+    const slow = (list) => list.map(([at, dur, midi]) => [at / speed, dur / speed, midi]);
+    const play = slow(part.back?.play || part.play);
     $('concertSummary').classList.add('hidden');
     ['game', 'lanesPanel'].forEach((id) => $(id).classList.add('listening', 'concert'));
     buildRoad(song, play, part.bars);
@@ -2412,6 +2525,13 @@
     song.forEach((n, i) => { n.result = null; n.window = windows[i]; n.hitMs = n.wrongMs = 0; n.readings = []; });
     const beat = 60000 / LISTEN_BPM / speed;
     concert = { t0: performance.now() + COUNT_IN * beat, beat, counted: COUNT_IN + 1, first: 0, end: Math.max(...road.ends) + LATE_MS + MIC_LAG_MS + 200 };
+    if (part.back) {
+      const { out, bow } = openStage();
+      const t0 = ctx.currentTime + (concert.t0 - performance.now()) / 1000 - (ctx.outputLatency || 0);
+      const tick = playTrack(slow(part.back.others), t0, BACK_VOLUME, bow);
+      concert.back = { out, timer: setInterval(tick, 200) };
+      tick();
+    }
     idx = 0; prevMidi = null; lastFrame = 0;
     renderNote();
     scrollTo(0, 0);
@@ -2516,6 +2636,7 @@
 
   function closeConcert() {
     stopMic();
+    if (concert.back) { clearInterval(concert.back.timer); closeStage(concert.back.out); }
     concert = null;
     ['game', 'lanesPanel'].forEach((id) => { $(id).classList.remove('listening', 'concert'); $(id).classList.add('hidden'); });
   }
