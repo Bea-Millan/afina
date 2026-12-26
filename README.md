@@ -40,6 +40,14 @@ Las notas de violín de `www/violin` vienen de [VSCO 2 Community Edition](https:
 
 Los símbolos musicales son de la fuente [Bravura](https://github.com/steinbergmedia/bravura), © Steinberg Media Technologies GmbH, con licencia SIL OFL 1.1.
 
+### Corregir una partitura o escribir una nueva
+
+«✏️ Corregir esta partitura» abre la pieza elegida en un editor. Se toca una nota en el pentagrama y se cambia con los botones: altura, alteración, figura, puntillo, tresillo, silencio, ligadura de unión, notita de adorno, doble cuerda, trino y staccato. En «Compás» se añaden, copian o borran compases, y se cambian la armadura, el compás y las repeticiones; en «Pieza», el nombre y la velocidad. Los compases en los que sobra o falta tiempo salen en rojo. «🔊 Oír» toca desde el compás elegido.
+
+Una partitura importada se corrige sobre sí misma. Las obras y ejemplos que vienen con la app no se tocan: se guarda una copia en «Mis partituras». Si la partitura trae otras partes de fondo, se mueven con los compases, pero el editor no las cambia. Lo que se estaba editando se guarda solo, por si Android cierra la app. No se editan arcos, matices ni digitaciones.
+
+«📝 Escribir una nueva» empieza con ocho compases vacíos. Con «＋ Detrás» se va escribiendo, y al llenar un compás se pasa al siguiente.
+
 ### Estudiar unos compases
 
 Con «Desde el compás» y «Hasta el compás», o tocándolos en la partitura con «👆 Elegir en la partitura», se estudia solo ese trozo en «Empezar», «Concierto» y «Escuchar». «🔁 Repetir» lo repite sin parar en «Empezar» y «Escuchar»; al pulsar «Parar» sale el resumen de la última vuelta entera. Cada pieza recuerda sus compases. En «Empezar» también se va a otro compás con «◀ Compás» y «Compás ▶», o tocándolo en la partitura. Una nota ligada desde antes del trozo no se pide.
@@ -79,7 +87,7 @@ Las fotos y partituras de cada usuario no se suben al repo.
 
 ## Obras que vienen con la app
 
-`piezas/` guarda en MusicXML siete obras transcritas de ediciones en dominio público. La app las lee de `www/piezas.js`, que se rehace con `node herramientas/piezas_a_js.js` (necesita Playwright con Chromium) después de cambiar una partitura o el lector de la app (`parseScore`, `PIECE_FORMAT`).
+`piezas/` guarda en MusicXML las obras transcritas de ediciones en dominio público. La app las lee de `www/piezas.js`, que se rehace con `node herramientas/piezas_a_js.js` (necesita Playwright con Chromium) después de cambiar una partitura o el lector de la app (`parseScore`, `PIECE_FORMAT`).
 
 | Obra | Edición de la que sale |
 | --- | --- |
@@ -88,8 +96,11 @@ Las fotos y partituras de cada usuario no se suben al repo.
 | Seitz, Concierto n.º 2, op. 13, 3.er mov. | Carl Fischer, 1904 |
 | Seitz, Concierto n.º 5, op. 22, 1.er y 3.er mov. | Carl Fischer |
 | Vivaldi, Concierto en la menor, op. 3 n.º 6, 1.er y 3.er mov. | T. Nachéz, Schott, 1912 |
+| Händel, Sonata en fa mayor, HWV 370, cuatro movimientos | F. A. Gevaert ([IMSLP 11695](https://imslp.org/wiki/Special:ImagefromIndex/11695)) |
+| Händel, Sonata en re mayor, HWV 371, cuatro movimientos | F. A. Gevaert ([IMSLP 11693](https://imslp.org/wiki/Special:ImagefromIndex/11693)) |
+| Fiocco, Allegro | A. Bent y N. O’Neill, Schott, 1910 ([IMSLP 31670](https://imslp.org/wiki/Special:ImagefromIndex/31670)) |
 
-Solo llevan notas y ritmo: sin arcos, ligaduras de expresión, matices, trinos ni digitación de la edición. Los compases en los que solo toca la orquesta son silencios, y se han quitado las introducciones y los finales sin violín. La numeración de compases cuenta esas introducciones. En la Gavota falta el adorno del compás 17. En la Bourrée no se hace el da capo. Las ediciones no dan metrónomo: la velocidad (`<sound tempo>`) la hemos puesto nosotros.
+Solo llevan notas y ritmo: sin arcos, ligaduras de expresión, matices, trinos ni digitación de la edición. Los compases en los que solo toca la orquesta son silencios, y se han quitado las introducciones y los finales sin violín. La numeración de compases cuenta esas introducciones. En la Gavota falta el adorno del compás 17. En la Bourrée no se hace el da capo. En las sonatas de Händel se han dejado fuera las versiones adornadas («ossia», «Double»), las cadencias y las notitas con que acaban los trinos. Las ediciones no dan metrónomo: la velocidad (`<sound tempo>`) la hemos puesto nosotros.
 
 Solo se añaden obras de dominio público, y siempre desde una edición que también lo sea.
 
