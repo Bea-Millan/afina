@@ -52,6 +52,10 @@ Una partitura importada se corrige sobre sí misma. Las obras y ejemplos que vie
 
 Con «Desde el compás» y «Hasta el compás», o tocándolos en la partitura con «👆 Elegir en la partitura», se estudia solo ese trozo en «Empezar», «Concierto» y «Escuchar». «🔁 Repetir» lo repite sin parar en «Empezar» y «Escuchar»; al pulsar «Parar» sale el resumen de la última vuelta entera. Cada pieza recuerda sus compases. En «Empezar» también se va a otro compás con «◀ Compás» y «Compás ▶», o tocándolo en la partitura. Una nota ligada desde antes del trozo no se pide.
 
+### De oído
+
+Con «De oído», en «Empezar» la aguja, los colores y los hercios están escondidos mientras se busca la nota. Cuando la nota lleva 0,8 s quieta, esté afinada o no, sale la aguja. Si está afinada (según la exigencia elegida), se pasa a la siguiente; si no, la app dice hacia dónde mover el dedo y vuelve a esconder la aguja en cuanto se mueve o se vuelve a tocar. El resumen cuenta las notas afinadas a la primera, y la tendencia sale solo de esa primera comprobación. Las notitas de adorno van como siempre, porque son demasiado cortas para buscarlas.
+
 ### Cuerda al aire y bordón
 
 Con «Cuerda al aire (pizzicato)», en «Empezar» la app pellizca la cuerda que se llama como la nota que toca (Sol, Re, La o Mi, en cualquier octava) para compararla de oído. Mientras suena, alrededor de un segundo, el micro no cuenta, y ese tiempo no suma en el resumen. No suena en las notas repetidas, ni en las notitas de adorno ni justo después de una. En «Concierto» no se usa: el micro confundiría el pizzicato con el violín. El «Bordón» es otra cosa: una nota grave que suena todo el rato.

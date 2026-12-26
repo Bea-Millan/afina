@@ -52,6 +52,8 @@
   #hint, #tHint { font-size: clamp(20px, 5.5vw, 28px); font-weight: 700; margin-top: 10px; min-height: 1.3em; }
   #hold, #tHold { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; margin-top: 10px; }
   #holdBar, #tHoldBar { height: 100%; width: 0; background: var(--ok); }
+  #game.blind #needle { visibility: hidden; } /* «De oído»: la aguja solo sale al comprobar */
+  #game.blind #holdBar { background: var(--ink); }
   .flash { animation: flash .35s ease-out; }
   @keyframes flash { from { box-shadow: 0 0 0 4px var(--ok); } to { box-shadow: 0 0 0 0 transparent; } }
   @media (prefers-reduced-motion: reduce) { .flash { animation: none; } #needle, #tNeedle { transition: none; } }
@@ -248,6 +250,12 @@
           <option value="10">Difícil (±10)</option>
         </select>
       </label>
+      <label>De oído
+        <select id="ear">
+          <option value="">No, la aguja se ve siempre</option>
+          <option value="1">Sí, la aguja solo comprueba</option>
+        </select>
+      </label>
       <label>Cuerda al aire (pizzicato)
         <select id="pizz">
           <option value="">No</option>
@@ -276,7 +284,8 @@
         </select>
       </label>
     </div>
-    <p class="muted" style="margin: 10px 0 0"><b>Cuerda al aire:</b> en «Empezar», cada vez que toca un Sol, un Re, un La o un Mi, la app pellizca esa cuerda para que lo compares con el tuyo.</p>
+    <p class="muted" style="margin: 10px 0 0"><b>De oído:</b> en «Empezar», la aguja está escondida. Busca la nota escuchándote y, cuando creas que está afinada, déjala quieta: entonces sale la aguja y ves si está en el centro.</p>
+    <p class="muted" style="margin: 6px 0 0"><b>Cuerda al aire:</b> en «Empezar», cada vez que toca un Sol, un Re, un La o un Mi, la app pellizca esa cuerda para que lo compares con el tuyo.</p>
     <p class="muted" style="margin: 6px 0 0"><b>Bordón:</b> una nota grave que suena todo el rato, como en una gaita. Mejor con auriculares.</p>
     <p id="oldPiece" class="hidden" role="status" style="margin: 10px 0 0; color: var(--warn)">Esta partitura se añadió con una versión anterior de Afina y pueden faltarle notas, como las notitas de adorno, o sobrarle las del piano. Añádela otra vez con «🎼 Añadir partitura».</p>
     <p id="noScore" class="hidden" role="status" style="margin: 10px 0 0; color: var(--warn)">Para ver esta pieza en la partitura, añádela otra vez con «🎼 Añadir partitura». Mientras tanto se ve con las cuerdas.</p>
@@ -1081,6 +1090,12 @@
   const RING_MS = 1500;      // tiempo máximo en que la nota anterior puede seguir sonando
   const PASS_MS = 150;       // la nota principal tiene que sonar esto para dar por pasada su notita
   const WRONG_MS = 200;      // una nota distinta tiene que durar esto para avisar
+  // «De oído»: la aguja sale cuando la nota lleva este tiempo quieta, esté afinada o no.
+  const STEADY_MS = 800;
+  const STEADY_CENTS = 15;   // lo que puede moverse, en medias de STEADY_BIN_MS (así el vibrato no cuenta)
+  const STEADY_BIN_MS = 200;
+  const CHECK_MS = 1200;     // lo que se ve la aguja como poco
+  const MOVED_MS = 150;      // el dedo se tiene que mover esto para volver a esconderla
   let ctx = null, analyser = null, stream = null, buf = null, nsdf = null;
   let tauMin = 0, tauMax = 0, tuneTauMax = 0, rafId = 0, lastFrame = 0;
   let droneNodes = null;
@@ -1090,6 +1105,7 @@
   let heldMs = 0, lastInTune = null, earlyBowAt = null, prevMidi = null, bowSinceNote = false, wrongSince = null;
   let passMs = 0, repeatMs = 0, movedOnSince = null;
   let ignoreUntil = 0, noteStart = 0, history = [], stats = [];
+  let byEar = false, trail = [], check = null; // trail: [momento, cents]; check: lo que enseña la aguja
   let wakeLock = null;
 
   // ---------- Ajustes guardados ----------
@@ -1113,7 +1129,7 @@
   $('freePieces').hidden = !FREE.length;
   // La importada o la obra elegida, o undefined si es un ejemplo o «Mis notas».
   const pickedPiece = (pick = $('song').value) => pieces.find((p) => 'p:' + p.id === pick) || FREE.find((p) => 'l:' + p.id === pick);
-  ['song', 'tol', 'ref', 'drone', 'pizz', 'speed', 'view'].forEach((k) => { const v = store.get(k, null); if (v !== null) $(k).value = v; });
+  ['song', 'tol', 'ref', 'drone', 'ear', 'pizz', 'speed', 'view'].forEach((k) => { const v = store.get(k, null); if (v !== null) $(k).value = v; });
   $('customNotes').value = store.get('custom', $('customNotes').value);
   $('speakerMusic').checked = store.get('speaker', '0') === '1';
   if ($('song').selectedIndex < 0) $('song').value = 'estrellita';
@@ -1340,7 +1356,7 @@
   $('toBar').addEventListener('change', () => { const v = +$('toBar').value; setRange(Math.min(v, +$('fromBar').value), v); });
   $('wholeBtn').addEventListener('click', () => setRange(0, $('toBar').options.length - 1));
   $('song').addEventListener('change', () => selectSong($('song').value));
-  ['tol', 'ref', 'drone', 'pizz', 'speed', 'view'].forEach((k) => $(k).addEventListener('change', () => store.set(k, $(k).value)));
+  ['tol', 'ref', 'drone', 'ear', 'pizz', 'speed', 'view'].forEach((k) => $(k).addEventListener('change', () => store.set(k, $(k).value)));
   $('view').addEventListener('change', () => toggleCustom());
   $('customNotes').addEventListener('input', () => { store.set('custom', $('customNotes').value); renderRange(); });
   $('speakerMusic').addEventListener('change', () => store.set('speaker', $('speakerMusic').checked ? '1' : '0'));
@@ -1550,6 +1566,7 @@
   }
 
   function playRef() {
+    if (check) { setLive(null, true); setHint(EAR_HINT, null); }
     if (song[idx] && ctx) playTone(song[idx].all.map((n) => n.midi), 1.2);
   }
 
@@ -2033,6 +2050,7 @@
   async function start() {
     const part = await openGame();
     if (!part) return;
+    byEar = !!$('ear').value;
     looping = part.loop; round = 1; lastRound = null;
     buildRoad(song, part.play, part.bars);
     reset();
@@ -2042,7 +2060,7 @@
 
   function reset(ringing) {
     stats = [];
-    song.forEach((n) => { n.readings = []; n.time = null; n.skipped = false; }); // sin tiempo = sin tocar
+    song.forEach((n) => { n.readings = []; n.time = null; n.skipped = false; n.checks = 0; n.firstTry = false; }); // sin tiempo = sin tocar
     goTo(0, ringing);
   }
 
@@ -2085,6 +2103,8 @@
 
   function clearHold() {
     heldMs = 0; lastInTune = null; earlyBowAt = null; passMs = 0;
+    trail = []; check = null;
+    $('game').classList.toggle('blind', byEar && !song[idx]?.ornament);
     $('holdBar').style.width = '0';
   }
 
@@ -2097,7 +2117,7 @@
     const n = song[idx];
     const now = performance.now();
     const bowAt = earlyBowAt;
-    n.time = Math.max(0, now - noteStart);
+    n.time = Math.max(0, (check?.ok ? check.at : now) - noteStart); // mirar la aguja no cuenta como tardar
     n.skipped = !!skipped;
     const prev = n;
     idx++;
@@ -2117,7 +2137,7 @@
     if (same && !skipped && bowAt !== null) {
       // Ya había cambiado de arco: la segunda nota está sonando desde entonces.
       needReattack = false;
-      heldMs = now - bowAt; lastInTune = now;
+      if (!byEar) { heldMs = now - bowAt; lastInTune = now; }
     }
     renderNote(); glideToNote();
     pluckString();
@@ -2145,8 +2165,10 @@
       const mean = e.cents.length ? e.cents.reduce((a, b) => a + b, 0) / e.cents.length : 0;
       return { ...e, mean, avgTime: e.time / e.count };
     }).sort((a, b) => Math.abs(b.mean) - Math.abs(a.mean));
+    const checked = played.filter((n) => n.checks);
     $('sumHead').textContent = (lastRound ? `Has hecho ${round - 1} ${round === 2 ? 'vuelta entera' : 'vueltas enteras'}. En la última, ` : '')
-      + `${quick} de ${played.length - ornaments.length} notas afinadas en menos de 2,5 s. Arriba, las que más se desvían.`
+      + (byEar ? `De oído, ${checked.filter((n) => n.firstTry).length} de ${checked.length} notas afinadas a la primera.`
+        : `${quick} de ${played.length - ornaments.length} notas afinadas en menos de 2,5 s.`) + ` Arriba, las que más se desvían.`
       + (ornaments.length ? ` Notitas de adorno que se han oído: ${ornaments.filter((n) => !n.skipped).length} de ${ornaments.length}.` : '');
     $('sumBody').innerHTML = '';
     rows.forEach((r) => {
@@ -2185,6 +2207,7 @@
     const bravo = song[idx - 1]?.skipped ? '' : '¡Bien! ';
     if (again) setHint(`${bravo}Otra vez ${n.name}: cambia el arco`, null);
     else if (n.ornament) setHint(`${prevMidi === null ? '' : bravo}Toca la notita ${n.name}, muy corta`, null);
+    else if (byEar) setHint(prevMidi === null ? EAR_HINT : `${bravo}Ahora busca ${n.name} de oído`, null);
     else setHint(prevMidi === null ? 'Toca la nota' : `${bravo}Ahora toca ${n.name}`, null);
     pointScore();
   }
@@ -3853,6 +3876,79 @@
     return s[Math.floor(s.length / 2)];
   }
 
+  function hintOff(target, cents) {
+    const open = target.fing && target.fing.finger === 0;
+    if (open) setHint(cents > 0 ? 'La cuerda está desafinada: hay que bajarla ↓. Para y afínala' : 'La cuerda está desafinada: hay que subirla ↑. Para y afínala', 'var(--warn)');
+    else setHint(cents > 0 ? 'Baja la nota ↓ · acerca el dedo a la voluta' : 'Sube la nota ↑ · acerca el dedo al puente', cents > 0 ? 'var(--high)' : 'var(--low)');
+  }
+
+  // ---------- De oído: la aguja solo sirve para comprobar ----------
+  const EAR_HINT = 'Búscala de oído y déjala quieta';
+  const mean = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
+
+  // Apunta el último sonido y devuelve cuánto tiempo lleva la nota quieta.
+  function steadyMs(now, cents) {
+    if (trail.length && now - trail[trail.length - 1][0] > GRACE_MS) trail = [];
+    trail.push([now, cents]);
+    const moves = () => {
+      const bins = [];
+      trail.forEach(([t, c]) => (bins[Math.floor((now - t) / STEADY_BIN_MS)] ??= []).push(c));
+      const means = bins.filter(Boolean).map(mean);
+      return Math.max(...means) - Math.min(...means) > STEADY_CENTS;
+    };
+    while (moves()) trail.shift();
+    return now - trail[0][0];
+  }
+
+  function searchByEar(target, now, cents, detName) {
+    setLive(null);
+    const p = Math.min(1, steadyMs(now, cents) / STEADY_MS);
+    $('holdBar').style.width = (p * 100) + '%';
+    if (p < 1) return;
+    const at = mean(trail.filter(([t]) => now - t <= STEADY_MS / 2).map(([, c]) => c));
+    showCheck(target, now, at, detName);
+  }
+
+  function showCheck(target, now, cents, detName) {
+    const wrong = Math.abs(cents) > 100, ok = Math.abs(cents) <= tol;
+    clearHold();
+    check = { at: now, cents, ok, movedSince: null, silentSince: null, stopped: false };
+    if (!wrong) {
+      target.checks++;
+      // Solo cuenta la primera: es la que dice cómo la encuentra de oído.
+      if (target.checks === 1) { target.firstTry = ok; target.readings.push(cents); }
+    }
+    $('game').classList.remove('blind');
+    $('needle').style.left = (50 + Math.max(-50, Math.min(50, cents))) + '%';
+    $('needle').style.background = wrong ? 'var(--off)' : ok ? 'var(--ok)' : cents > 0 ? 'var(--high)' : 'var(--low)';
+    setLive(wrong ? 'wrong' : liveOf(cents), true);
+    if (wrong) setHint(`Esa no es: suena ${detName}`, 'var(--warn)');
+    else if (ok) setHint(target.checks === 1 ? '✓ ¡Afinada a la primera!' : '✓ ¡Afinada!', 'var(--ok)');
+    else hintOff(target, cents);
+  }
+
+  // Con la aguja a la vista: si estaba afinada, pasa a la siguiente; si no, espera a que mueva el dedo.
+  function watchCheck(now, heard, cents, bow) {
+    if (heard) check.silentSince = null; else check.silentSince ??= now;
+    const silentMs = heard ? 0 : now - check.silentSince;
+    const moved = heard && (Math.abs(cents - check.cents) > 10 || (!check.ok && Math.abs(cents) <= tol));
+    if (moved) check.movedSince ??= now; else check.movedSince = null;
+    const movedMs = moved ? now - check.movedSince : 0;
+    const seen = now - check.at >= CHECK_MS;
+    if (check.ok) {
+      // El arco que cambia mientras mira la aguja ya es el de la nota siguiente.
+      if (bow.attack || bow.ended || silentMs > 40) earlyBowAt = now;
+      // Si ya está tocando la siguiente, no la hace esperar.
+      if (seen || (Math.abs(cents) > 75 && movedMs >= MOVED_MS)) advance(false);
+      return;
+    }
+    if (silentMs >= MOVED_MS) check.stopped = true;
+    if (!seen || !heard || (!check.stopped && movedMs < MOVED_MS)) return;
+    clearHold();
+    setLive(null, true);
+    setHint(EAR_HINT, null);
+  }
+
   function loop() {
     rafId = requestAnimationFrame(loop);
     if (!analyser || idx >= song.length) return;
@@ -3885,6 +3981,8 @@
     }
     const f = heard ? median(history) : 0;
     const midi = heard ? freqToMidi(f, ref) : 0;
+
+    if (check) { watchCheck(now, heard, heard ? 1200 * Math.log2(f / midiToFreq(target.midi, ref)) : 0, bow); return; }
 
     // Si ya suena la nota principal, la notita ha pasado sin que se oyera: no se queda esperándola.
     // Con la misma nota antes y después del adorno, solo cuenta si ha habido un cambio de arco.
@@ -3925,6 +4023,7 @@
 
     if (!heard) {
       missHold(now);
+      if (trail.length && now - trail[trail.length - 1][0] > GRACE_MS) clearHold();
       if (lastInTune === null) { history = []; $('curDetected').innerHTML = '&nbsp;'; }
       wrongSince = null;
       setLive(null);
@@ -3933,11 +4032,15 @@
 
     const cents = 1200 * Math.log2(f / midiToFreq(target.midi, ref));
     const detName = NAMES12[((Math.round(midi) % 12) + 12) % 12];
-    $('curDetected').textContent = `Oigo ${detName} · ${f.toFixed(1)} Hz`;
+    // «De oído», los hercios también darían la pista
+    if (byEar && !target.ornament) $('curDetected').innerHTML = '&nbsp;';
+    else $('curDetected').textContent = `Oigo ${detName} · ${f.toFixed(1)} Hz`;
 
     // La nota anterior sigue sonando: todavía no ha empezado la nueva, no es un error
     if (prevMidi !== null && prevMidi !== target.midi && !bowSinceNote &&
         now - noteStart < RING_MS && (Math.abs(midi - prevMidi) < 0.4 || (!chord && song[idx - 1].all.length > 1 && Math.abs(cents) > 100))) return;
+
+    if (byEar && !target.ornament) { searchByEar(target, now, cents, detName); return; }
 
     if (Math.abs(cents) > 100) {
       missHold(now);
@@ -3966,11 +4069,8 @@
       if (p >= 1) advance(false);
     } else {
       missHold(now);
-      const color = cents > 0 ? 'var(--high)' : 'var(--low)';
-      $('needle').style.background = color;
-      const open = target.fing && target.fing.finger === 0;
-      if (open) setHint(cents > 0 ? 'La cuerda está desafinada: hay que bajarla ↓. Para y afínala' : 'La cuerda está desafinada: hay que subirla ↑. Para y afínala', 'var(--warn)');
-      else setHint(cents > 0 ? 'Baja la nota ↓ · acerca el dedo a la voluta' : 'Sube la nota ↑ · acerca el dedo al puente', color);
+      $('needle').style.background = cents > 0 ? 'var(--high)' : 'var(--low)';
+      hintOff(target, cents);
     }
   }
 
