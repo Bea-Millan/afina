@@ -107,12 +107,15 @@ Las fotos y partituras de cada usuario no se suben al repo.
 | Bach, Bourrée I y II, BWV 1009 | Bach-Gesellschaft, en la versión de [Mutopia](https://www.mutopiaproject.org) (dominio público), transportada de do a sol |
 | Seitz, Concierto n.º 2, op. 13, 3.er mov. | Carl Fischer, 1904 |
 | Seitz, Concierto n.º 5, op. 22, 1.er y 3.er mov. | Carl Fischer |
-| Vivaldi, Concierto en la menor, op. 3 n.º 6, 1.er y 3.er mov. | T. Nachéz, Schott, 1912 |
+| Vivaldi, Concierto en la menor, op. 3 n.º 6, tres movimientos | T. Nachéz, Schott, 1912 ([IMSLP 161897](https://imslp.org/wiki/Special:ImagefromIndex/161897)) |
+| Vivaldi, Concierto en sol menor, op. 12 n.º 1, tres movimientos | T. Nachéz, Schott, 1912 ([IMSLP 794942](https://imslp.org/wiki/Special:ImagefromIndex/794942)) |
 | Händel, Sonata en fa mayor, HWV 370, cuatro movimientos | F. A. Gevaert ([IMSLP 11695](https://imslp.org/wiki/Special:ImagefromIndex/11695)) |
 | Händel, Sonata en re mayor, HWV 371, cuatro movimientos | F. A. Gevaert ([IMSLP 11693](https://imslp.org/wiki/Special:ImagefromIndex/11693)) |
 | Fiocco, Allegro | A. Bent y N. O’Neill, Schott, 1910 ([IMSLP 31670](https://imslp.org/wiki/Special:ImagefromIndex/31670)) |
+| Dittersdorf, Danza alemana | W. Burmester, Schlesinger, 1906 ([IMSLP 665826](https://imslp.org/wiki/Special:ImagefromIndex/665826)) |
+| Bach, Concierto para dos violines, BWV 1043, 1.er mov., los dos violines | A. Moser, Edition Peters ([IMSLP 457260](https://imslp.org/wiki/Special:ImagefromIndex/457260) y [457261](https://imslp.org/wiki/Special:ImagefromIndex/457261)) |
 
-Solo llevan notas y ritmo: sin arcos, ligaduras de expresión, matices, trinos ni digitación de la edición. Los compases en los que solo toca la orquesta son silencios, y se han quitado las introducciones y los finales sin violín. La numeración de compases cuenta esas introducciones. En la Gavota falta el adorno del compás 17. En la Bourrée no se hace el da capo. En las sonatas de Händel se han dejado fuera las versiones adornadas («ossia», «Double»), las cadencias y las notitas con que acaban los trinos. Las ediciones no dan metrónomo: la velocidad (`<sound tempo>`) la hemos puesto nosotros.
+Solo llevan notas y ritmo: sin arcos, ligaduras de expresión, matices, trinos ni digitación de la edición. Los compases en los que solo toca la orquesta son silencios, y se han quitado las introducciones y los finales sin violín. La numeración de compases cuenta esas introducciones. En el concierto para dos violines cada violín es una pieza, con el otro de fondo. En la Gavota falta el adorno del compás 17. En la Bourrée no se hace el da capo. En las sonatas de Händel se han dejado fuera las versiones adornadas («ossia», «Double»), las cadencias y las notitas con que acaban los trinos. Las ediciones no dan metrónomo: la velocidad (`<sound tempo>`) la hemos puesto nosotros.
 
 Solo se añaden obras de dominio público, y siempre desde una edición que también lo sea.
 
