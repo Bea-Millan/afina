@@ -70,7 +70,11 @@ La nota que toca cambia de color y de signo mientras suena: verde ✓ afinada, r
 
 ### Concierto
 
-En «🎸 Concierto» las notas bajan solas al ritmo de la partitura, tras cuatro pulsos de cuenta atrás, al 50, 75 o 100 % de la velocidad. Nada se para si una nota falla. Cada una vale si suena desde un poco antes hasta 0,3 s después de su sitio, y se puntúa la afinación mediana según la exigencia elegida. Al final (o al pulsar «Parar») salen las estrellas, el resultado de cada nota y tres cosas que repasar. Las notitas de adorno se ven pero no cuentan, y en dos notas iguales seguidas no se comprueba el cambio de arco.
+En «🎸 Concierto» las notas bajan solas al ritmo de la partitura, tras una cuenta de entrada de un compás (dos si tiene menos de tres tiempos, y lo que falte si la pieza empieza en anacrusa), a la velocidad elegida. Nada se para si una nota falla. Cada una vale si suena desde un poco antes hasta 0,3 s después de su sitio, y se puntúa la afinación mediana según la exigencia elegida. Al final (o al pulsar «Parar») salen las estrellas, el resultado de cada nota y tres cosas que repasar. Las notitas de adorno se ven pero no cuentan, y en dos notas iguales seguidas no se comprueba el cambio de arco.
+
+La velocidad se elige en pulsaciones por minuto («Negra a 60»; en 6/8, negra con puntillo; en 2/2, blanca) o como 50, 75 o 100 % de la de la partitura, y cada pieza recuerda la suya. Si la partitura cambia de velocidad, el número es el del primer compás elegido y lo demás cambia en proporción. Si no dice ninguna, como las que salen de `fotos_a_musicxml.py`, la app le pone 90 negras por minuto y lo avisa. «Escuchar» va siempre a la velocidad de la partitura, que se cambia en el editor.
+
+El «Metrónomo del concierto» marca los tiempos del compás, con el primero más fuerte, y si se quiere también sus partes (corcheas, tresillos o semicorcheas), más flojas. En 6/8, 9/8 y 12/8 cada tiempo son tres corcheas. Con el metrónomo, los silencios largos se acortan en compases enteros, para no romper el pulso. Con una grabación, los golpes la siguen, así que son tan regulares como ella. El golpe es ruido y no una nota, para que el micro no lo confunda con el violín. Las partituras que no guardaron los compases hay que añadirlas otra vez para usarlo.
 
 ### Seguir a la grabación del acompañamiento
 
