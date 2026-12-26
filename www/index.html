@@ -32,13 +32,20 @@
   .hidden { display: none !important; }
 
   /* Nota actual */
-  #current { display: flex; align-items: center; gap: 16px; min-height: 100px; } /* fijo: que la partitura no salte al cambiar de nota */
+  #current { position: relative; display: flex; align-items: center; gap: 16px; min-height: 100px; } /* fijo: que la partitura no salte al cambiar de nota */
   #curNote { font-size: clamp(56px, 16vw, 96px); font-weight: 800; line-height: 1; min-width: 2.2em; }
   #curNote.chord { font-size: clamp(30px, 9vw, 56px); }
   #curNote.ornament { font-size: clamp(38px, 11vw, 64px); }
   #curFinger { font-size: clamp(20px, 5vw, 28px); font-weight: 700; }
   #curDetected { font-size: 16px; color: var(--muted); margin-top: 4px; }
   #progressTxt { margin-left: auto; white-space: pre; text-align: right; color: var(--muted); font-size: 14px; }
+
+  /* La cuenta 3, 2, 1 con la nota afinada: ocupa el sitio de «3 / 42», para que nada se mueva. */
+  #count { display: none; position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 76px; height: 76px; border-radius: 50%;
+    background: var(--ok); color: #0E1020; font-size: 52px; font-weight: 800; align-items: center; justify-content: center; }
+  #game.counting #count { display: flex; }
+  #game.counting #progressTxt { visibility: hidden; }
+  #game.counting #curNote { color: var(--ok) !important; }
 
   /* Medidor */
   #meter, #tMeter { position: relative; height: 56px; margin-top: 14px; }
@@ -63,6 +70,7 @@
   #tStrings button { color: #0E1020; border: none; font-size: 20px; font-weight: 800; min-height: 64px; padding: 6px 2px; opacity: .55; }
   #tStrings button.now { opacity: 1; outline: 3px solid #fff; }
   #tStrings button.done { opacity: 1; }
+  #tStrings button.done.now { background: var(--ok) !important; }
   #tHint { min-height: 2.6em; }
   #hint { font-size: 20px; line-height: 1.25; min-height: 2.5em; } /* dos líneas: que las notas no salten */
 
@@ -348,7 +356,7 @@
         <input type="checkbox" id="speakerMusic"> Suena música por el altavoz
       </label>
     </div>
-    <p class="muted" style="margin: 8px 0 0">En «Empezar», cada nota te espera hasta que la afinas. En «Concierto» las notas pasan solas y al final ves cómo ha ido.</p>
+    <p class="muted" style="margin: 8px 0 0">En «Empezar», cada nota te espera hasta que la afinas: se pone verde, cuenta 3, 2, 1 mientras la mantienes y pasa a la siguiente. Sin ritmo y sin mirar el arco. En «Concierto» las notas pasan solas y al final ves cómo ha ido.</p>
     <p class="muted" id="err" style="margin: 8px 0 0"></p>
   </section>
 
@@ -369,6 +377,7 @@
         <div id="curDetected" class="micOnly">&nbsp;</div>
       </div>
       <div id="progressTxt">0 / 0</div>
+      <div id="count" aria-hidden="true"></div>
     </div>
 
     <div class="micOnly">
@@ -1083,10 +1092,11 @@
 
   // ---------- Estado ----------
   const $ = (id) => document.getElementById(id);
-  const HOLD_MS = 400;
+  const COUNT = 3, STEP_MS = 1000; // nota afinada: cuenta 3, 2, 1 y pasa a la siguiente
+  const PAUSE_MS = 1500;     // si se corta el sonido (cambio de arco), la cuenta espera esto
+  const OFF_MS = 300;        // desafinada menos que esto (un temblor, el vibrato) no borra la cuenta
   const ORNAMENT_MS = 90;    // una notita de adorno es rápida: basta con que suene un momento
-  const GRACE_MS = 100;      // un fallo más corto que esto pausa la cuenta, no la borra
-  const EARLY_BOW_MS = 250;  // cambio de arco un poco antes de los 400 ms: vale para la siguiente
+  const GRACE_MS = 100;      // un corte más corto que esto no cuenta como silencio
   const RING_MS = 1500;      // tiempo máximo en que la nota anterior puede seguir sonando
   const PASS_MS = 150;       // la nota principal tiene que sonar esto para dar por pasada su notita
   const WRONG_MS = 200;      // una nota distinta tiene que durar esto para avisar
@@ -1102,10 +1112,10 @@
   let song = [], idx = 0, ref = 440, tol = 15;
   let inTuneSince = null, needReattack = false, quietSince = null;
   let allAnalyser = null, highAnalyser = null, allBuf = null, highBuf = null, spectrum = null, bowDetector = null, audioSeen = 0;
-  let heldMs = 0, lastInTune = null, earlyBowAt = null, prevMidi = null, bowSinceNote = false, wrongSince = null;
-  let passMs = 0, repeatMs = 0, movedOnSince = null;
+  let heldMs = 0, lastInTune = null, offSince = null, foundAt = null, prevMidi = null, bowSinceNote = false, wrongSince = null;
+  let passMs = 0;
   let ignoreUntil = 0, noteStart = 0, history = [], stats = [];
-  let byEar = false, trail = [], check = null; // trail: [momento, cents]; check: lo que enseña la aguja
+  let byEar = false, trail = [], check = null, verified = false; // trail: [momento, cents]; check: lo que enseña la aguja; verified: ya la encontró, solo queda mantenerla
   let wakeLock = null;
 
   // ---------- Ajustes guardados ----------
@@ -1550,11 +1560,11 @@
   }
 
   // Pellizca la cuerda que se llama como la nota que toca. No lo hace si esa nota ya está sonando
-  // (repetida o detrás de una notita): el micro perdería el cambio de arco.
+  // (repetida o detrás de una notita): pararía la cuenta sin hacer falta.
   function pluckString() {
     const n = song[idx], before = idx > 0 && prevMidi !== null ? song[idx - 1] : null;
     const s = STRINGS.find((x) => (n.midi - x.midi) % 12 === 0);
-    if (!$('pizz').value || !s || n.ornament || needReattack || before?.ornament) return;
+    if (!$('pizz').value || !s || n.ornament || needReattack || before?.ornament || before?.all.some((x) => x.midi === n.midi)) return;
     pluckSrc?.stop();
     pluckSrc = ctx.createBufferSource();
     pluckSrc.buffer = pluckBuffer(midiToFreq(s.midi, ref));
@@ -1844,6 +1854,8 @@
   // ---------- Afinar las cuerdas ----------
   const TUNE_ORDER = [2, 1, 0, 3]; // La, Re, Sol, Mi
   const TUNE_TOL = 7, TUNE_HOLD_MS = 600;
+  const NEXT_MS = 300, NEXT_FAR_MS = 1000; // lo que tiene que sonar la siguiente cuerda para pasar a ella; más si está muy desafinada
+  let nextString = null, nextSince = 0;
   let tuneIdx = 2, tuned = [false, false, false, false];
 
   STRINGS.forEach((s, i) => {
@@ -1936,14 +1948,24 @@
     tuneLoop();
   }
 
+  const tunedText = () => `¡${STRINGS[tuneIdx].name} afinada! Cuando quieras, toca la cuerda ${STRINGS[TUNE_ORDER.find((i) => !tuned[i])].name}`;
+
+  // Con esta cuerda ya afinada: la que falta y está sonando, si lleva un rato, pasa a ser la actual.
+  function hearNext(now, midi) {
+    const dist = (i) => Math.abs(midi - STRINGS[i].midi);
+    const i = [0, 1, 2, 3].sort((a, b) => dist(a) - dist(b))[0];
+    const octave = Math.abs(dist(tuneIdx) - 12) < 0.5; // la cuerda de ahora, oída una octava más arriba o abajo
+    if (tuned[i] || dist(i) > 3.5 || octave) { nextString = null; return; }
+    if (nextString !== i) { nextString = i; nextSince = now; }
+    if (now - nextSince >= (dist(i) < 1.5 ? NEXT_MS : NEXT_FAR_MS)) { nextString = null; selectString(i); }
+  }
+
   function stringDone() {
     tuned[tuneIdx] = true;
     $('tuner').classList.remove('flash'); void $('tuner').offsetWidth; $('tuner').classList.add('flash');
-    const next = TUNE_ORDER.find((i) => !tuned[i]);
-    if (next !== undefined) {
-      const prev = STRINGS[tuneIdx].name;
-      selectString(next);
-      tuneHint(`¡${prev} afinada! Ahora toca la cuerda ${STRINGS[next].name}`, 'var(--ok)');
+    if (tuned.includes(false)) { // se queda en esta hasta que se oiga la siguiente
+      renderStrings();
+      tuneHint(tunedText(), 'var(--ok)');
       return;
     }
     stopMic();
@@ -1961,7 +1983,7 @@
 
     analyser.getFloatTimeDomainData(buf);
     const r = detectPitch(buf, ctx.sampleRate, tauMin, tuneTauMax, nsdf);
-    if (r.clarity < 0.9 || !r.freq) { clearTuneMeter(); return; }
+    if (r.clarity < 0.9 || !r.freq) { nextString = null; clearTuneMeter(); return; }
     history.push(r.freq);
     if (history.length > 7) history.shift();
     if (history.length < 4) return;
@@ -1970,6 +1992,8 @@
     const midi = freqToMidi(median(history), ref);
     const cents = (midi - STRINGS[tuneIdx].midi) * 100;
     const away = Math.abs(cents);
+    if (tuned[tuneIdx] && away > 100) { hearNext(now, midi); return; }
+    nextString = null;
     $('tNeedle').style.left = (50 + Math.max(-50, Math.min(50, cents))) + '%';
 
     if (away <= TUNE_TOL) {
@@ -1977,6 +2001,7 @@
       const p = Math.min(1, (now - inTuneSince) / TUNE_HOLD_MS);
       $('tHoldBar').style.width = (p * 100) + '%';
       $('tNeedle').style.background = 'var(--ok)';
+      if (tuned[tuneIdx]) { tuneHint(tunedText(), 'var(--ok)'); return; }
       tuneHint('¡Ahí está! Sigue tocando…', 'var(--ok)');
       if (p >= 1) stringDone();
       return;
@@ -2058,17 +2083,16 @@
     loop();
   }
 
-  function reset(ringing) {
+  function reset() {
     stats = [];
     song.forEach((n) => { n.readings = []; n.time = null; n.skipped = false; n.checks = 0; n.firstTry = false; }); // sin tiempo = sin tocar
-    goTo(0, ringing);
+    goTo(0);
   }
 
   // Va a una nota cualquiera, sin borrar lo ya tocado.
-  // ringing: esa misma nota todavía suena y hay que volver a tocarla.
-  function goTo(i, ringing = false) {
+  function goTo(i) {
     idx = i; history = [];
-    needReattack = ringing; repeatMs = 0; movedOnSince = null; prevMidi = null; bowSinceNote = false; wrongSince = null; quietSince = null;
+    needReattack = false; verified = false; prevMidi = null; bowSinceNote = false; wrongSince = null; quietSince = null;
     clearHold();
     noteStart = performance.now();
     renderNote(); glideToNote();
@@ -2087,13 +2111,13 @@
   function nextRound() {
     lastRound = song.map((n) => ({ ...n }));
     round++;
-    // La última nota todavía suena: si es igual que la primera, hay que volver a tocarla.
-    reset(song[song.length - 1].all.some((n) => n.midi === song[0].midi));
+    reset();
     ignoreUntil = Math.max(ignoreUntil, performance.now() + 500);
     setHint(`¡Bien! Vuelta ${round}: toca ${song[0].name}`, null);
   }
 
   function stop() {
+    clearHold();
     if (lastRound) { song = lastRound; finish(); return; }
     stopMic();
     cancelAnimationFrame(glideRaf);
@@ -2102,27 +2126,39 @@
   }
 
   function clearHold() {
-    heldMs = 0; lastInTune = null; earlyBowAt = null; passMs = 0;
+    heldMs = 0; lastInTune = null; offSince = null; passMs = 0;
     trail = []; check = null;
-    $('game').classList.toggle('blind', byEar && !song[idx]?.ornament);
+    if (!verified) foundAt = null;
+    showCount(0);
+    $('game').classList.toggle('blind', byEar && !verified && !song[idx]?.ornament);
     $('holdBar').style.width = '0';
   }
 
-  // Un fallo muy corto (ruido del arco, un temblor) no borra lo que ya lleva afinado.
-  function missHold(now) {
-    if (lastInTune !== null && now - lastInTune > GRACE_MS) clearHold();
+  // El número de la cuenta atrás. 0: sin cuenta. En la música no sale, porque parecería un dedo.
+  function showCount(n) {
+    $('game').classList.toggle('counting', n > 0);
+    if (n) $('count').textContent = n;
+  }
+
+  // Un cambio de arco o un temblor no borran la cuenta: la dejan parada en su número.
+  function missHold(now, silent) {
+    if (lastInTune === null) return;
+    if (silent) offSince = null; else offSince ??= now;
+    if (silent ? now - lastInTune > PAUSE_MS : now - offSince > OFF_MS) clearHold();
   }
 
   function advance(skipped) {
     const n = song[idx];
     const now = performance.now();
-    const bowAt = earlyBowAt;
-    n.time = Math.max(0, (check?.ok ? check.at : now) - noteStart); // mirar la aguja no cuenta como tardar
+    n.time = Math.max(0, (foundAt ?? now) - noteStart); // mantenerla no cuenta como tardar
     n.skipped = !!skipped;
     const prev = n;
     idx++;
+    // Repetida: ya la había encontrado de oído, no hay que buscarla otra vez.
+    verified = verified && !skipped && !!song[idx]?.all.some((x) => x.midi === prev.midi);
     clearHold();
     noteStart = now;
+    foundAt = verified ? now : null;
     $('game').classList.remove('flash'); void $('game').offsetWidth; $('game').classList.add('flash');
     if (idx >= song.length) { if (looping) nextRound(); else finish(); return; }
     const next = song[idx];
@@ -2132,13 +2168,8 @@
     if (!same) history = [];
     prevMidi = prev.midi;
     bowSinceNote = false; wrongSince = null; quietSince = null;
-    needReattack = same || rings;
-    repeatMs = 0; movedOnSince = null;
-    if (same && !skipped && bowAt !== null) {
-      // Ya había cambiado de arco: la segunda nota está sonando desde entonces.
-      needReattack = false;
-      if (!byEar) { heldMs = now - bowAt; lastInTune = now; }
-    }
+    // Dos notas iguales no piden cambio de arco: la cuenta empieza otra vez y ya está.
+    needReattack = !same && rings;
     renderNote(); glideToNote();
     pluckString();
   }
@@ -2205,7 +2236,7 @@
     $('meterZone').style.width = (2 * tol) + '%';
     const again = prevMidi !== null && song[idx - 1].all.map((x) => x.midi).join() === n.all.map((x) => x.midi).join();
     const bravo = song[idx - 1]?.skipped ? '' : '¡Bien! ';
-    if (again) setHint(`${bravo}Otra vez ${n.name}: cambia el arco`, null);
+    if (again) setHint(`${bravo}Otra vez ${n.name}: sigue tocando`, null);
     else if (n.ornament) setHint(`${prevMidi === null ? '' : bravo}Toca la notita ${n.name}, muy corta`, null);
     else if (byEar) setHint(prevMidi === null ? EAR_HINT : `${bravo}Ahora busca ${n.name} de oído`, null);
     else setHint(prevMidi === null ? 'Toca la nota' : `${bravo}Ahora toca ${n.name}`, null);
@@ -3911,8 +3942,10 @@
 
   function showCheck(target, now, cents, detName) {
     const wrong = Math.abs(cents) > 100, ok = Math.abs(cents) <= tol;
+    verified = ok;
     clearHold();
-    check = { at: now, cents, ok, movedSince: null, silentSince: null, stopped: false };
+    if (ok) foundAt = now;
+    else check = { cents, at: now, movedSince: null, silentSince: null, stopped: false };
     if (!wrong) {
       target.checks++;
       // Solo cuenta la primera: es la que dice cómo la encuentra de oído.
@@ -3927,21 +3960,14 @@
     else hintOff(target, cents);
   }
 
-  // Con la aguja a la vista: si estaba afinada, pasa a la siguiente; si no, espera a que mueva el dedo.
-  function watchCheck(now, heard, cents, bow) {
+  // Con la aguja a la vista y sin estar afinada, espera a que mueva el dedo. Si lo estaba, sigue la cuenta 3, 2, 1.
+  function watchCheck(now, heard, cents) {
     if (heard) check.silentSince = null; else check.silentSince ??= now;
     const silentMs = heard ? 0 : now - check.silentSince;
-    const moved = heard && (Math.abs(cents - check.cents) > 10 || (!check.ok && Math.abs(cents) <= tol));
+    const moved = heard && (Math.abs(cents - check.cents) > 10 || Math.abs(cents) <= tol);
     if (moved) check.movedSince ??= now; else check.movedSince = null;
     const movedMs = moved ? now - check.movedSince : 0;
     const seen = now - check.at >= CHECK_MS;
-    if (check.ok) {
-      // El arco que cambia mientras mira la aguja ya es el de la nota siguiente.
-      if (bow.attack || bow.ended || silentMs > 40) earlyBowAt = now;
-      // Si ya está tocando la siguiente, no la hace esperar.
-      if (seen || (Math.abs(cents) > 75 && movedMs >= MOVED_MS)) advance(false);
-      return;
-    }
     if (silentMs >= MOVED_MS) check.stopped = true;
     if (!seen || !heard || (!check.stopped && movedMs < MOVED_MS)) return;
     clearHold();
@@ -3970,10 +3996,7 @@
     }
     const heard = freq > 0;
 
-    if (bow.attack) {
-      bowSinceNote = true;
-      if (heldMs >= EARLY_BOW_MS) earlyBowAt = now - bow.attack.msAgo;
-    }
+    if (bow.attack) bowSinceNote = true;
 
     if (heard) {
       history.push(freq);
@@ -3982,7 +4005,7 @@
     const f = heard ? median(history) : 0;
     const midi = heard ? freqToMidi(f, ref) : 0;
 
-    if (check) { watchCheck(now, heard, heard ? 1200 * Math.log2(f / midiToFreq(target.midi, ref)) : 0, bow); return; }
+    if (check) { watchCheck(now, heard, heard ? 1200 * Math.log2(f / midiToFreq(target.midi, ref)) : 0); return; }
 
     // Si ya suena la nota principal, la notita ha pasado sin que se oyera: no se queda esperándola.
     // Con la misma nota antes y después del adorno, solo cuenta si ha habido un cambio de arco.
@@ -4002,29 +4025,19 @@
         }
       }
     }
-    const near = (note, cents) => heard && !!note && Math.abs(midi - note.midi) * 100 <= cents;
-
-    // Si el cambio de arco entre dos iguales fue tan suave que no se notó, pero la nota
-    // siguió afinada otros 400 ms y ya suena la siguiente, la repetida cuenta como tocada.
-    if (needReattack && near(target, tol)) repeatMs += dt;
-    if (repeatMs >= HOLD_MS && song[idx + 1]?.midi !== target.midi && near(song[idx + 1], 50)) {
-      movedOnSince ??= now;
-      if (now - movedOnSince >= GRACE_MS) { advance(false); return; }
-    } else movedOnSince = null;
-
-    // Nota repetida: espera al cambio de arco o a que se corte el sonido
+    // Doble cuerda que se confunde con lo que aún suena: espera al cambio de arco o a que se corte el sonido
     if (needReattack) {
       if (r.clarity < 0.7) quietSince ??= now; else quietSince = null;
       const silent = quietSince !== null && now - quietSince > 40;
       if (!bow.attack && !bow.ended && !silent) return;
       needReattack = false;
-      setHint(`Toca ${target.name} otra vez`, null);
     }
 
     if (!heard) {
-      missHold(now);
+      missHold(now, true);
       if (trail.length && now - trail[trail.length - 1][0] > GRACE_MS) clearHold();
-      if (lastInTune === null) { history = []; $('curDetected').innerHTML = '&nbsp;'; }
+      if (lastInTune === null || now - lastInTune > GRACE_MS) history = [];
+      if (lastInTune === null) { $('curDetected').innerHTML = '&nbsp;'; }
       wrongSince = null;
       setLive(null);
       return;
@@ -4033,17 +4046,17 @@
     const cents = 1200 * Math.log2(f / midiToFreq(target.midi, ref));
     const detName = NAMES12[((Math.round(midi) % 12) + 12) % 12];
     // «De oído», los hercios también darían la pista
-    if (byEar && !target.ornament) $('curDetected').innerHTML = '&nbsp;';
+    if (byEar && !verified && !target.ornament) $('curDetected').innerHTML = '&nbsp;';
     else $('curDetected').textContent = `Oigo ${detName} · ${f.toFixed(1)} Hz`;
 
     // La nota anterior sigue sonando: todavía no ha empezado la nueva, no es un error
     if (prevMidi !== null && prevMidi !== target.midi && !bowSinceNote &&
         now - noteStart < RING_MS && (Math.abs(midi - prevMidi) < 0.4 || (!chord && song[idx - 1].all.length > 1 && Math.abs(cents) > 100))) return;
 
-    if (byEar && !target.ornament) { searchByEar(target, now, cents, detName); return; }
+    if (byEar && !verified && !target.ornament) { searchByEar(target, now, cents, detName); return; }
 
     if (Math.abs(cents) > 100) {
-      missHold(now);
+      missHold(now, false);
       wrongSince ??= now;
       if (now - wrongSince < WRONG_MS) return;
       $('needle').style.left = (cents > 0 ? 100 : 0) + '%';
@@ -4054,23 +4067,25 @@
     }
 
     wrongSince = null;
-    target.readings.push(cents);
+    if (!byEar || target.ornament) target.readings.push(cents); // de oído solo cuenta la primera comprobación
     const c = Math.max(-50, Math.min(50, cents));
     $('needle').style.left = (50 + c) + '%';
     setLive(liveOf(cents));
 
     if (Math.abs(cents) <= tol) {
       if (lastInTune !== null) heldMs += dt;
-      lastInTune = now;
-      const p = Math.min(1, heldMs / (target.ornament ? ORNAMENT_MS : HOLD_MS));
+      lastInTune = now; offSince = null;
+      foundAt ??= now;
+      const p = Math.min(1, heldMs / (target.ornament ? ORNAMENT_MS : COUNT * STEP_MS));
       $('holdBar').style.width = (p * 100) + '%';
       $('needle').style.background = 'var(--ok)';
-      setHint('¡Afinado! Mantén…', 'var(--ok)');
+      setHint(target.firstTry ? '✓ ¡Afinada a la primera! Mantén…' : '✓ ¡Afinada! Mantén…', 'var(--ok)');
       if (p >= 1) advance(false);
+      else if (!target.ornament) showCount(COUNT - Math.floor(heldMs / STEP_MS));
     } else {
-      missHold(now);
+      missHold(now, false);
       $('needle').style.background = cents > 0 ? 'var(--high)' : 'var(--low)';
-      hintOff(target, cents);
+      if (lastInTune === null) hintOff(target, cents); // mientras la cuenta sigue viva, solo se mueve la aguja
     }
   }
 

@@ -2,7 +2,7 @@
 
 Entrenador de afinación para violín (Android). La app es una web (`www/index.html`, sin librerías) empaquetada con Capacitor.
 
-Al abrirla, lo primero es afinar las cuatro cuerdas al aire (La, Re, Sol, Mi); después se elige la pieza.
+Al abrirla, lo primero es afinar las cuatro cuerdas al aire (La, Re, Sol, Mi); después se elige la pieza. Una cuerda afinada se pone verde, pero la app no pasa a la siguiente hasta que la oye sonar.
 
 ## Compilar
 
@@ -52,9 +52,13 @@ Una partitura importada se corrige sobre sí misma. Las obras y ejemplos que vie
 
 Con «Desde el compás» y «Hasta el compás», o tocándolos en la partitura con «👆 Elegir en la partitura», se estudia solo ese trozo en «Empezar», «Concierto» y «Escuchar». «🔁 Repetir» lo repite sin parar en «Empezar» y «Escuchar»; al pulsar «Parar» sale el resumen de la última vuelta entera. Cada pieza recuerda sus compases. En «Empezar» también se va a otro compás con «◀ Compás» y «Compás ▶», o tocándolo en la partitura. Una nota ligada desde antes del trozo no se pide.
 
+### La cuenta 3, 2, 1
+
+En «Empezar» no hay ritmo ni arcos: cuando la nota está afinada se pone verde, cuenta 3, 2, 1 (un segundo cada número) mientras se mantiene y pasa a la siguiente. Un corte de hasta 1,5 s, como un cambio de arco, deja la cuenta parada; si se desafina más de 0,3 s, empieza otra vez. Dos notas iguales seguidas no piden cambio de arco: la cuenta se repite. Las notitas de adorno siguen siendo cortas. El tiempo del resumen es lo que se tarda en encontrar la nota, sin la cuenta.
+
 ### De oído
 
-Con «De oído», en «Empezar» la aguja, los colores y los hercios están escondidos mientras se busca la nota. Cuando la nota lleva 0,8 s quieta, esté afinada o no, sale la aguja. Si está afinada (según la exigencia elegida), se pasa a la siguiente; si no, la app dice hacia dónde mover el dedo y vuelve a esconder la aguja en cuanto se mueve o se vuelve a tocar. El resumen cuenta las notas afinadas a la primera, y la tendencia sale solo de esa primera comprobación. Las notitas de adorno van como siempre, porque son demasiado cortas para buscarlas.
+Con «De oído», en «Empezar» la aguja, los colores y los hercios están escondidos mientras se busca la nota. Cuando la nota lleva 0,8 s quieta, esté afinada o no, sale la aguja. Si está afinada (según la exigencia elegida), empieza la cuenta 3, 2, 1 con la aguja a la vista; si no, la app dice hacia dónde mover el dedo y vuelve a esconder la aguja en cuanto se mueve o se vuelve a tocar. El resumen cuenta las notas afinadas a la primera, y la tendencia sale solo de esa primera comprobación. Las notitas de adorno van como siempre, porque son demasiado cortas para buscarlas.
 
 ### Cuerda al aire y bordón
 
