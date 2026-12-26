@@ -4,6 +4,8 @@ __pycache__/
 
 # Partituras de cada usuario: nunca en el repo
 *.musicxml
+# salvo las obras de dominio público que vienen con la app
+!/piezas/*.musicxml
 *.mxl
 *.heic
 * - revisar.html
