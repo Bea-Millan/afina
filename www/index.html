@@ -98,7 +98,7 @@
   #speedBox { align-items: center; gap: 6px; }
   #speedBox button { min-width: 48px; font-size: 20px; }
   #bpm { width: 4em; text-align: center; font-weight: 700; }
-  #metroBox { flex-direction: row; align-items: center; flex: 1 1 200px; min-width: 0; }
+  #metroBox { flex-direction: row; align-items: center; flex: 1 1 150px; min-width: 0; }
   #metro { flex: 1; min-width: 0; }
   #speedMsg { margin: 8px 0 0; font-size: 14px; }
   .nowLine { position: absolute; left: 0; right: 0; height: 3px; margin-bottom: -1px; background: #fff; z-index: 1; }
@@ -118,8 +118,6 @@
   /* La partitura en pentagrama */
   #score { position: relative; height: 340px; overflow-y: auto; background: #FBFAF4; color: #1A1C2B; border-radius: 10px; }
   .listening #score { height: max(312px, calc(100vh - 290px)); }
-  .concert #road { height: max(260px, calc(100vh - 420px)); }
-  .concert #score { height: max(260px, calc(100vh - 380px)); }
   #score svg { display: block; }
   #score .good { color: #15803D; }
   #score .low { color: #C81E1E; }
@@ -174,6 +172,21 @@
     .playing #hint { margin-top: 4px; }
     .playing #road { height: max(200px, calc(100vh - 84px)); }
     .playing #score { height: max(240px, calc(100vh - 44px)); }
+  }
+
+  /* El concierto cabe entero en la pantalla: la música ocupa lo que sobra y la página no se desliza. */
+  body.inConcert { height: 100vh; height: 100dvh; overflow: hidden; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .inConcert main { height: 100%; gap: 8px; overflow-y: auto; overscroll-behavior: none; }
+  .inConcert main > :not(#game, #lanesPanel) { display: none !important; }
+  .inConcert #game { flex: none; padding: 8px 14px; }
+  .inConcert #current { min-height: 84px; }
+  .inConcert #lanesPanel { flex: 1 0 230px; min-height: 0; padding: 8px; display: flex; flex-direction: column; }
+  .inConcert #road, .inConcert #score { flex: 1 1 0; height: auto; min-height: 0; }
+  .inConcert #score { overscroll-behavior: contain; }
+  @media (orientation: landscape) and (min-width: 700px) {
+    .inConcert main { grid-template-rows: minmax(0, 1fr); }
+    .inConcert main > #lanesPanel { min-height: 200px; }
+    .inConcert main > #game { max-height: 100%; overflow-y: auto; }
   }
 
   /* El editor: ocupa toda la pantalla, con la partitura arriba y los botones abajo */
@@ -2265,8 +2278,11 @@
     }
     startDrone(parseInt($('drone').value, 10) || 0);
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+    // Antes de cambiar de pantalla: si tarda, el concierto no se ve a medio montar. Sin sonido de fondo también hay concierto.
+    if (withBeats && part.back && !part.back.rec) await loadViolin().catch(() => { part.back = null; });
     $('setup').classList.add('hidden');
     $('summary').classList.add('hidden');
+    document.body.classList.toggle('inConcert', !!withBeats);
     showGame(true);
     return part;
   }
@@ -3848,6 +3864,13 @@
     drawRoad(road.pos);
   });
 
+  // En el concierto el hueco de la música también cambia si el texto de arriba ocupa más o menos.
+  new ResizeObserver(() => {
+    if (!concert || score || !road) return;
+    road.height = $('road').clientHeight;
+    $('road').querySelector('.nowLine').style.bottom = nowPx() + 'px';
+  }).observe($('road'));
+
   // Color de la nota que toca: 'ok', 'low', 'high', 'wrong' o null. Para que no parpadee, un cambio
   // tiene que durar un poco; si el sonido se corta, el color aguanta algo más.
   const LIVE_MS = 80, LIVE_OFF_MS = 250;
@@ -3881,7 +3904,8 @@
   const EARLY_MS = 150, LATE_MS = 300; // una nota vale aunque entre un poco antes o después
   const MIC_LAG_MS = 80;      // lo que tarda, más o menos, el sonido en llegar al programa
   const SAME_NOTE_CENTS = 75; // más lejos de esto ya es otra nota
-  const NOW_PX = 150;         // altura de la raya de «ahora»
+  const NOW_PX = 150;         // altura de la raya de «ahora»; menos si la pantalla es baja, para ver lo que viene
+  const nowPx = () => Math.min(NOW_PX, road.height * 0.35);
   let concert = null;
 
   async function startConcert() {
@@ -3890,10 +3914,8 @@
     let part = null;
     try {
       part = await openGame(true);
-      if (part?.back && !part.back.rec) await loadViolin().catch(() => { part.back = null; }); // sin sonido de fondo, pero hay concierto
     } finally { $('concertBtn').disabled = $('conAgainBtn').disabled = false; }
     if (!part) { showConcertSetup(); return; }
-    if (!stream) return; // mientras cargaba el sonido se ha pulsado «Parar»
     const speed = concertSpeed(part.back?.rec);
     const slow = (list) => list.map(([at, dur, midi]) => [at / speed, dur / speed, midi]);
     const play = slow(part.back?.play || part.play);
@@ -3902,7 +3924,7 @@
     buildRoad(song, play, part.bars);
     const line = document.createElement('div');
     line.className = 'nowLine';
-    line.style.bottom = NOW_PX + 'px';
+    line.style.bottom = nowPx() + 'px';
     $('road').appendChild(line);
 
     const windows = noteWindows(song, road);
@@ -4084,7 +4106,7 @@
       concertListen(ms - MIC_LAG_MS, dt);
     }
     if (ms >= concert.end) { finishConcert(); return; }
-    drawRoad(ms - NOW_PX / road.scale, ms);
+    drawRoad(ms - nowPx() / road.scale, ms);
   }
 
   function concertListen(t, dt) {
@@ -4134,12 +4156,15 @@
     markScore(i);
   }
 
-  function closeConcert() {
-    stopMic();
+  // again: se vuelve a empezar, sin salir de la pantalla ni apagar el micro.
+  function closeConcert(again) {
+    if (again) { cancelAnimationFrame(rafId); wakeLock?.release().catch(() => {}); wakeLock = null; } else stopMic();
     concert.clickOut.disconnect();
     if (concert.rec) { concert.rec.audio.pause(); URL.revokeObjectURL(concert.rec.audio.src); }
     stopOthers();
     concert = null;
+    if (again) return;
+    document.body.classList.remove('inConcert');
     ['game', 'lanesPanel'].forEach((id) => $(id).classList.remove('listening', 'concert'));
     showGame(false);
   }
@@ -4403,7 +4428,7 @@
   $('stopBtn').addEventListener('click', () => (listening ? stopListening() : concert ? finishConcert() : stop()));
   $('concertBtn').addEventListener('click', startConcert);
   $('conAgainBtn').addEventListener('click', startConcert);
-  $('conRestart').addEventListener('click', () => { if (concert) { closeConcert(); startConcert(); } });
+  $('conRestart').addEventListener('click', () => { if (concert) { closeConcert(true); startConcert(); } });
   $('conBackBtn').addEventListener('click', showConcertSetup);
   $('skipBtn').addEventListener('click', () => advance(true));
   $('restartBtn').addEventListener('click', () => reset());
