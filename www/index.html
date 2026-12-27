@@ -2363,6 +2363,7 @@
     clearHold();
     noteStart = performance.now();
     renderNote(); glideToNote();
+    if (score?.spots[idx]) { touchedAt = -Infinity; showLine(score.spots[idx].line, true); } // aunque sea el mismo renglón: puede no verse
     pluckString();
   }
 
@@ -3039,7 +3040,9 @@
     const row = score.boxes.filter((b) => b.line === (k < 0 ? score.lines.length - 1 : k));
     return row.find((b) => x < b.end) || row[row.length - 1];
   }
-  $('score').addEventListener('click', (e) => {
+  $('score').addEventListener('click', tapScore);
+  function tapScore(e) {
+    clearTimeout(slowTap);
     if (!score) return;
     if (editing) { editTap(e); return; }
     if (picking) { pickBar(boxAt(e)); return; }
@@ -3047,6 +3050,30 @@
     const { first } = boxAt(e);
     const i = song.findIndex((n) => n.bar >= first);
     if (i >= 0) goTo(i);
+  }
+  // Si la partitura aún se está deslizando, Android gasta el toque en pararla y no manda el click. Cuando ya iba
+  // muy despacio, quien toca cree que está quieta: se toma como un toque normal.
+  const SLOW_PX = 40, TAP_PX = 10, TAP_MS = 500;
+  let slowTap = 0, finger = null, slides = []; // slides: [[momento, scrollTop], …] del último instante
+  $('score').addEventListener('scroll', () => {
+    const now = performance.now();
+    slides = [...slides.filter(([t]) => now - t < 100), [now, $('score').scrollTop]];
+  }, { passive: true });
+  $('score').addEventListener('touchstart', (e) => {
+    const now = performance.now(), [{ clientX: x, clientY: y }] = e.touches, last = slides.filter(([t]) => now - t < 100);
+    const slid = last.length ? Math.abs(last[last.length - 1][1] - last[0][1]) : 0;
+    finger = e.touches.length === 1 ? { x, y, now, slow: last.length > 0 && slid < SLOW_PX } : null;
+  }, { passive: true });
+  $('score').addEventListener('touchmove', (e) => {
+    const [{ clientX, clientY }] = e.touches;
+    if (finger && Math.hypot(clientX - finger.x, clientY - finger.y) > TAP_PX) finger = null;
+    if (!finger) handScroll();
+  }, { passive: true });
+  $('score').addEventListener('touchend', () => {
+    if (!finger?.slow || editing || performance.now() - finger.now > TAP_MS) return;
+    const at = { clientX: finger.x, clientY: finger.y };
+    clearTimeout(slowTap);
+    slowTap = setTimeout(() => tapScore(at), 80); // si llega el click, manda él
   });
 
   // Elegir los compases: se toca el primero y luego el último.
@@ -3869,7 +3896,8 @@
     if (!score?.spots[idx]) return;
     markNow(score.spots[idx]);
     if (!listening && !concert) song.forEach((n, i) => score.notes[i]?.forEach((el) => el.classList.toggle('good', i < idx && n.time !== null && !n.skipped)));
-    showLine(score.spots[idx].line);
+    const k = score.spots[idx].line;
+    showLine(k, lostLine(k));
   }
   function markNow({ x, top, height, w }) {
     const mark = $('scoreNow');
@@ -3898,10 +3926,10 @@
     };
     frame();
   }
-  ['touchstart', 'touchmove', 'wheel'].forEach((e) => $('score').addEventListener(e, () => {
-    touchedAt = performance.now();
-    cancelAnimationFrame(scrollRaf); scrollRaf = 0;
-  }, { passive: true }));
+  function handScroll() { touchedAt = performance.now(); } // si ya se estaba moviendo sola, que llegue: un roce no la deja a medias
+  $('score').addEventListener('wheel', handScroll, { passive: true });
+  // Si la partitura no está donde debe y nadie la está moviendo.
+  const lostLine = (k) => !scrollRaf && performance.now() - touchedAt > TOUCH_MS && Math.abs($('score').scrollTop - lineTop(k)) > 2;
 
   // Con reloj (al escuchar y en el concierto), una raya avanza entre nota y nota, también por las notas
   // ligadas y los silencios: si siguen en otro renglón, se pasa a él.
@@ -3920,8 +3948,7 @@
     head.setAttribute('x1', x); head.setAttribute('x2', x);
     head.setAttribute('y1', top); head.setAttribute('y2', top + height);
     if (score.tied !== here) { score.tied = here; if (here.tie) markNow(here); }
-    const lost = !scrollRaf && performance.now() - touchedAt > TOUCH_MS && Math.abs($('score').scrollTop - lineTop(here.line)) > 2;
-    showLine(here.line, lost);
+    showLine(here.line, lostLine(here.line));
   }
 
   function markScore(i) {
