@@ -93,6 +93,14 @@
   #game.concert #curNote { min-width: 1.9em; }
   #game.concert #curDetected { display: block; font-size: 15px; font-weight: 700; color: var(--ink); white-space: nowrap; }
   .concert #road { border-bottom-color: var(--panel2); }
+  .conOnly { display: none; }
+  #game.concert .conOnly { display: flex; }
+  #speedBox { align-items: center; gap: 6px; }
+  #speedBox button { min-width: 48px; font-size: 20px; }
+  #bpm { width: 4em; text-align: center; font-weight: 700; }
+  #metroBox { flex-direction: row; align-items: center; flex: 1 1 200px; min-width: 0; }
+  #metro { flex: 1; min-width: 0; }
+  #speedMsg { margin: 8px 0 0; font-size: 14px; }
   .nowLine { position: absolute; left: 0; right: 0; height: 3px; margin-bottom: -1px; background: #fff; z-index: 1; }
   .chip.hit { opacity: 1; box-shadow: inset 0 0 0 4px #fff, 0 0 14px 2px #fff; }
   .chip.judged { opacity: 1; box-shadow: none; }
@@ -110,6 +118,8 @@
   /* La partitura en pentagrama */
   #score { position: relative; height: 340px; overflow-y: auto; background: #FBFAF4; color: #1A1C2B; border-radius: 10px; }
   .listening #score { height: max(312px, calc(100vh - 290px)); }
+  .concert #road { height: max(260px, calc(100vh - 420px)); }
+  .concert #score { height: max(260px, calc(100vh - 380px)); }
   #score svg { display: block; }
   #score .good { color: #15803D; }
   #score .low { color: #C81E1E; }
@@ -154,6 +164,7 @@
   @media (orientation: landscape) and (min-width: 700px) and (max-height: 520px) {
     .playing main > :first-child { display: none; }
     .playing .panel { padding: 8px 12px; }
+    #game #speedMsg { display: none; }
     .playing #current { min-height: 64px; }
     .playing #curNote { font-size: 60px; }
     .playing #curFinger { font-size: 17px; }
@@ -284,29 +295,10 @@
           <option value="score">La partitura</option>
         </select>
       </label>
-      <label>Metrónomo del concierto
-        <select id="metro"></select>
-      </label>
-    </div>
-    <div id="speedBox" role="group" aria-label="Velocidad del concierto" style="margin-top: 12px">
-      <div class="muted" style="font-size: 14px; margin-bottom: 4px">Velocidad del concierto</div>
-      <div class="row">
-        <span id="bpmBox" class="row">
-          <b id="bpmUnit"></b>
-          <button id="bpmDown" aria-label="Más despacio">−</button>
-          <input type="number" id="bpm" inputmode="numeric" aria-label="Pulsaciones por minuto" style="width: 5.5em; text-align: center">
-          <button id="bpmUp" aria-label="Más deprisa">＋</button>
-        </span>
-        <button data-speed="50">50 %</button>
-        <button data-speed="75">75 %</button>
-        <button data-speed="100">100 %</button>
-      </div>
-      <p class="muted" id="speedMsg" role="status" style="margin: 6px 0 0"></p>
     </div>
     <p class="muted" style="margin: 10px 0 0"><b>De oído:</b> en «Empezar», la aguja está escondida. Busca la nota escuchándote y, cuando creas que está afinada, déjala quieta: entonces sale la aguja y ves si está en el centro.</p>
     <p class="muted" style="margin: 6px 0 0"><b>Cuerda al aire:</b> en «Empezar», cada vez que toca un Sol, un Re, un La o un Mi, la app pellizca esa cuerda para que lo compares con el tuyo.</p>
     <p class="muted" style="margin: 6px 0 0"><b>Bordón:</b> una nota grave que suena todo el rato, como en una gaita. Mejor con auriculares.</p>
-    <p class="muted" style="margin: 6px 0 0"><b>Metrónomo:</b> en «Concierto», marca los tiempos del compás; el primero suena más fuerte. Si quieres, también las partes de cada tiempo, más flojitas.</p>
     <p id="oldPiece" class="hidden" role="status" style="margin: 10px 0 0; color: var(--warn)">Esta partitura se añadió con una versión anterior de Afina y pueden faltarle notas, como las notitas de adorno, o sobrarle las del piano. Añádela otra vez con «🎼 Añadir partitura».</p>
     <p id="noScore" class="hidden" role="status" style="margin: 10px 0 0; color: var(--warn)">Para ver esta pieza en la partitura, añádela otra vez con «🎼 Añadir partitura». Mientras tanto se ve con las cuerdas.</p>
     <div id="customBox" class="hidden" style="margin-top: 10px">
@@ -368,7 +360,7 @@
         <input type="checkbox" id="speakerMusic"> Suena música por el altavoz
       </label>
     </div>
-    <p class="muted" style="margin: 8px 0 0">En «Empezar», cada nota te espera hasta que la afinas: se pone verde, cuenta 3, 2, 1 mientras la mantienes y pasa a la siguiente. Sin ritmo y sin mirar el arco. En «Concierto» las notas pasan solas y al final ves cómo ha ido.</p>
+    <p class="muted" style="margin: 8px 0 0">En «Empezar», cada nota te espera hasta que la afinas: se pone verde, cuenta 3, 2, 1 mientras la mantienes y pasa a la siguiente. Sin ritmo y sin mirar el arco. En «Concierto» las notas pasan solas y al final ves cómo ha ido. La velocidad y el metrónomo se cambian allí, mientras suena.</p>
     <p class="muted" id="err" style="margin: 8px 0 0"></p>
   </section>
 
@@ -407,8 +399,17 @@
       <button id="restartBtn" class="micOnly">Reiniciar</button>
       <button id="barBack" class="micOnly" aria-label="Ir al compás anterior">◀ Compás</button>
       <button id="barNext" class="micOnly" aria-label="Ir al compás siguiente">Compás ▶</button>
+      <div class="conOnly" id="speedBox" role="group" aria-label="Velocidad">
+        <b id="bpmUnit"></b>
+        <button id="bpmDown" aria-label="Más despacio">−</button>
+        <input type="number" id="bpm" inputmode="numeric" aria-labelledby="bpmUnit">
+        <button id="bpmUp" aria-label="Más deprisa">＋</button>
+      </div>
       <button id="stopBtn">Parar</button>
+      <label class="conOnly" id="metroBox">Metrónomo <select id="metro"></select></label>
+      <button class="conOnly" id="conRestart" aria-label="Empezar otra vez desde el principio">↺</button>
     </div>
+    <p class="muted conOnly" id="speedMsg" role="status"></p>
   </section>
 
   <section class="panel hidden" id="lanesPanel">
@@ -1244,15 +1245,14 @@
   const UNIT_NAMES = { 4: 'Redonda', 2: 'Blanca', 1: 'Negra', 0.5: 'Corchea', 0.25: 'Semicorchea', 1.5: 'Negra con puntillo', 0.75: 'Corchea con puntillo' };
   function renderSpeed() {
     const { unit, bpm, written, pace, rel } = pickedSpeed();
-    $('bpmBox').classList.toggle('hidden', !unit);
-    document.querySelectorAll('[data-speed]').forEach((b) => b.setAttribute('aria-pressed', Math.abs(b.dataset.speed / 100 - rel / pace) < 0.005));
     const share = `${Math.round((rel / pace) * 100)} %`, whose = pace === 1 ? 'la partitura' : 'la grabación';
-    if (!unit) { $('speedMsg').textContent = `Ahora, al ${share} de ${whose}.`; return; }
-    const now = Math.round((bpm * rel) / unit), full = Math.round((bpm * pace) / unit);
-    $('bpmUnit').textContent = `${UNIT_NAMES[unit] || 'Tiempo'} a`;
-    $('bpm').value = now;
-    $('speedMsg').textContent = written || pace !== 1 ? `${whose[0].toUpperCase()}${whose.slice(1)} va a ${full}: esto es el ${share}.`
-      : `Esta partitura no dice su velocidad y la app le ha puesto ${full}. Pon aquí la que diga tu profesora o el libro.`;
+    // Sin compases guardados no se sabe qué figura es cada tiempo: se elige el tanto por ciento.
+    $('bpmUnit').textContent = unit ? `${UNIT_NAMES[unit] || 'Tiempo'} a` : 'Velocidad (%)';
+    $('bpm').value = Math.round(unit ? (bpm * rel) / unit : (rel / pace) * 100);
+    const full = Math.round((bpm * pace) / unit);
+    $('speedMsg').textContent = !unit ? `100 es la velocidad de ${whose}.`
+      : written || pace !== 1 ? `${whose[0].toUpperCase()}${whose.slice(1)} va a ${full}: esto es el ${share}.`
+        : 'La partitura no dice a qué velocidad va: pon la que diga la profesora o el libro.';
   }
   function saveSpeed(rel, first) {
     speeds[$('song').value] = { rel, bpm: first };
@@ -1261,9 +1261,11 @@
     renderSpeed();
   }
   function setBpm(value) {
-    const { unit, bpm, first } = pickedSpeed();
-    if (unit && value > 0) saveSpeed((Math.max(BPM_MIN, Math.min(BPM_MAX, Math.round(value))) * unit) / bpm, first);
-    else renderSpeed();
+    const { unit, bpm, first, pace } = pickedSpeed();
+    if (!(value > 0)) { renderSpeed(); return; }
+    const now = Math.max(BPM_MIN, Math.min(BPM_MAX, Math.round(value)));
+    saveSpeed(unit ? (now * unit) / bpm : (now / 100) * pace, first);
+    changeSpeed();
   }
 
   // ---------- La grabación del acompañamiento ----------
@@ -1443,10 +1445,8 @@
   $('bpm').addEventListener('change', () => setBpm(+$('bpm').value));
   $('bpmDown').addEventListener('click', () => setBpm(+$('bpm').value - (+$('bpm').value > 60 ? 4 : 2)));
   $('bpmUp').addEventListener('click', () => setBpm(+$('bpm').value + (+$('bpm').value >= 60 ? 4 : 2)));
-  document.querySelectorAll('[data-speed]').forEach((b) => b.addEventListener('click', () => {
-    const { pace, first } = pickedSpeed();
-    saveSpeed((b.dataset.speed / 100) * pace, first);
-  }));
+  $('bpm').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('bpm').blur(); }); // y se esconde el teclado
+  $('metro').addEventListener('change', changeMetro);
 
   // ---------- Añadir y quitar partituras ----------
   let pending = null;
@@ -1794,7 +1794,7 @@
   function renderMetro(bars) {
     const el = $('metro');
     el.disabled = !bars;
-    if (!bars) { el.replaceChildren(new Option('Añade otra vez la partitura', '')); return; }
+    if (!bars) { el.replaceChildren(new Option('Añade otra vez la partitura para usarlo', '')); return; }
     const meter = meterOf(timeAt(bars, 0));
     const name = (d) => ({ 4: 'redondas', 2: 'blancas', 1: 'negras', 0.5: 'corcheas', 0.25: 'semicorcheas', 0.125: 'fusas', 0.0625: 'semifusas', 1.5: 'negras con puntillo', 0.75: 'corcheas con puntillo' }[d]);
     const big = (t) => t[0].toUpperCase() + t.slice(1);
@@ -1811,9 +1811,9 @@
   // len = cuánto dura, strong = el primero del compás, meter. Los de antes de la primera nota tienen at < 0 y son
   // la cuenta de entrada: un compás entero (dos si es muy corto) y lo que falte hasta que entra el violín.
   // whole = la pieza entera { notes, play, bars }; part = lo que se va a tocar, de los compases from a to.
-  // Si steady, los silencios que toPlay acortó duran compases enteros, para que el pulso no dé un salto:
-  // entonces play es part.play con las notas en su sitio nuevo.
-  function findPulse(whole, part, from, to, first, steady) {
+  // Los silencios que toPlay acortó duran aquí compases enteros, para que el pulso no dé un salto: play es
+  // part.play con las notas en su sitio nuevo. first = cuándo empieza lo elegido en whole.play.
+  function findPulse(whole, part, from, to, first) {
     const { notes, play } = whole;
     const bars = withTempos(whole.bars, notes, play);
     const starts = [0], places = new Map();
@@ -1829,7 +1829,7 @@
     const msAt = (b, a) => barMs[b] + clock(starts[b] + a) - clock(starts[b]);
 
     const gone = bars.map(() => false), moves = []; // compases que no se tocan; moves: [[desde qué ms de play, cuánto se retrasa], …]
-    if (steady && !part.back) {
+    if (!part.back) {
       const noteAt = new Map(followPlay(notes, play));
       let soundEnd = 0, cut = 0;
       play.forEach(([at, dur]) => {
@@ -1856,9 +1856,7 @@
     // Del reloj de msAt al de lo que se toca.
     let skipped = 0;
     const skippedAt = barMs.map((ms, b) => { const now = skipped; if (gone[b]) skipped += barMs[b + 1] - ms; return now; });
-    // Sin steady los silencios siguen acortados: el pulso solo vale hasta el primero, y basta para la cuenta de entrada.
-    const shift = steady || part.back ? 0 : msAt(...(places.get(whole.first) || [b0, a0])) - first;
-    const heard = (b, a) => (part.back ? part.back.when(msAt(b, a)) : msAt(b, a) - skippedAt[b] - base - shift);
+    const heard = (b, a) => (part.back ? part.back.when(msAt(b, a)) : msAt(b, a) - skippedAt[b] - base);
 
     const beats = [];
     let phase = 0, open = false; // phase: por qué negra del compás empieza este trozo de compás
@@ -1887,15 +1885,14 @@
   }
 
   // Lo que se va a tocar: { notes, play, bars, loop, back }, solo con los compases elegidos, o null
-  // (y el aviso en pantalla) si no se puede. Para el concierto (level = lo elegido en «Metrónomo», 0 si no se usa)
-  // lleva también beats, los tiempos, si se sabe cómo son los compases.
-  function pickedPart(level) {
+  // (y el aviso en pantalla) si no se puede. Para el concierto
+  // (withBeats) lleva también beats, los tiempos, si se sabe cómo son los compases.
+  function pickedPart(withBeats) {
     const notes = pickedNotes();
     if (!notes) return null;
     const play = pickedPlay(notes), bars = pickedBars(notes), range = bars && pickedRange(bars);
-    const withPulse = (part, from, to, first, note) => (level === undefined || !bars ? part
-      : { ...part, ...findPulse({ notes, play, bars, first: note }, part, from, to, first, level > 0) });
-    if (!range) return withPulse({ notes, play, bars, loop: false, back: pickedBack(play, () => true) }, 0, Infinity, 0, 0);
+    const withPulse = (part, from, to, first) => (withBeats && bars ? { ...part, ...findPulse({ notes, play, bars }, part, from, to, first) } : part);
+    if (!range) return withPulse({ notes, play, bars, loop: false, back: pickedBack(play, () => true) }, 0, Infinity, 0);
     const [from, to] = range;
     // Una nota ligada desde antes no cuenta: empieza fuera.
     const ids = bars.slice(from, to + 1).flatMap((b) => b.it.filter((it) => !it.c).map((it) => it.i));
@@ -1915,7 +1912,7 @@
       notes: some, bars: cut, loop: $('again').checked, back: pickedBack(play, own, from, to),
       play: sounds.length ? sounds.map(([at, dur, midi]) => [at - sounds[0][0], dur, midi]) : evenPlay(some, [1]),
     };
-    return sounds.length ? withPulse(part, from, to, sounds[0][0], noteAt.get(sounds[0][0])) : part;
+    return sounds.length ? withPulse(part, from, to, sounds[0][0]) : part;
   }
 
   // Qué nota de la pieza se ve en cada momento: [[ms, índice], …]. Casi siempre hay una nota
@@ -2239,10 +2236,9 @@
   }
 
   // Prepara la pieza elegida y el micro. Devuelve lo que se va a tocar, o null (y el aviso en pantalla) si no se puede.
-  // level, solo en el concierto: lo elegido en «Metrónomo» (0 = nada).
-  async function openGame(level) {
+  async function openGame(withBeats) {
     stopListening();
-    const part = pickedPart(level);
+    const part = pickedPart(withBeats);
     if (!part) return null;
     song = part.notes;
     ref = parseFloat($('ref').value);
@@ -3881,14 +3877,13 @@
     if (concert) return;
     $('concertBtn').disabled = $('conAgainBtn').disabled = true;
     let part = null;
-    const level = $('metro').disabled ? 0 : +$('metro').value;
     try {
-      part = await openGame(level);
+      part = await openGame(true);
       if (part?.back && !part.back.rec) await loadViolin().catch(() => { part.back = null; }); // sin sonido de fondo, pero hay concierto
     } finally { $('concertBtn').disabled = $('conAgainBtn').disabled = false; }
     if (!part) { showConcertSetup(); return; }
     if (!stream) return; // mientras cargaba el sonido se ha pulsado «Parar»
-    const picked = pickedSpeed(), speed = part.back?.rec ? picked.rel / picked.pace : picked.rel;
+    const speed = concertSpeed(part.back?.rec);
     const slow = (list) => list.map(([at, dur, midi]) => [at / speed, dur / speed, midi]);
     const play = slow(part.back?.play || part.play);
     $('concertSummary').classList.add('hidden');
@@ -3907,7 +3902,7 @@
     const count = beats.filter((b) => b.at < -5).map((b) => b.at);
     concert = {
       t0: performance.now() + CLICK_AHEAD_MS + 100 - count[0], count, counted: 0, first: 0, end: last + LATE_MS + MIC_LAG_MS + 200,
-      clicks: makeClicks(beats, level, last), clickOut: ctx.createGain(),
+      speed, beats, last, clicks: makeClicks(beats, metroLevel(), last), clicked: -Infinity, clickOut: ctx.createGain(),
       // El segundo del reloj del audio que se oye en el 0 de performance.now(). Se mira una sola vez: ctx.currentTime avanza a saltitos.
       zero: ctx.currentTime - performance.now() / 1000 - (ctx.outputLatency || 0),
     };
@@ -3920,16 +3915,69 @@
       audio.currentTime = Math.max(0, rec.from);
       concert.rec = { audio, speed, from: Math.max(0, rec.from), at: (Math.max(0, -rec.from) * 1000) / speed, asked: 0 };
     } else if (part.back) {
-      const { out, bow } = openStage();
-      const t0 = concert.zero + concert.t0 / 1000;
-      const tick = playTrack(slow(part.back.others), t0, BACK_VOLUME, bow);
-      concert.back = { out, timer: setInterval(tick, 200) };
-      tick();
+      concert.others = part.back.others;
+      playOthers();
     }
     idx = 0; prevMidi = null; lastFrame = 0;
     renderNote();
     scrollTo(0, 0);
     concertLoop();
+  }
+
+  const metroLevel = () => ($('metro').disabled ? 0 : +$('metro').value);
+  function concertSpeed(withRecording) {
+    const { rel, pace } = pickedSpeed();
+    return withRecording ? rel / pace : rel;
+  }
+
+  // Los demás, desde donde va el concierto. Lo que ya estaba sonando sigue lo que le quede.
+  function playOthers() {
+    stopOthers();
+    const { others, speed, t0, zero } = concert, now = performance.now() - t0;
+    const left = others.map(([at, dur, midi]) => [at / speed, dur / speed, midi]).filter(([at, dur]) => at + dur > now + 60)
+      .map(([at, dur, midi]) => (at < now ? [now, at + dur - now, midi] : [at, dur, midi]));
+    const { out, bow } = openStage(), tick = playTrack(left, zero + t0 / 1000, BACK_VOLUME, bow);
+    concert.back = { out, timer: setInterval(tick, 200) };
+    tick();
+  }
+  function stopOthers() {
+    if (!concert.back) return;
+    clearInterval(concert.back.timer);
+    closeStage(concert.back.out);
+    concert.back = null;
+  }
+
+  // Cambia la velocidad sin parar: todos los tiempos se estiran o se encogen, y la música sigue por donde iba.
+  function changeSpeed() {
+    if (!concert) return;
+    const speed = concertSpeed(concert.rec), f = concert.speed / speed;
+    if (Math.abs(f - 1) < 1e-6) return;
+    const now = performance.now(), ms = now - concert.t0;
+    concert.speed = speed;
+    concert.t0 = now - ms * f;
+    concert.count = concert.count.map((at) => at * f);
+    concert.beats = concert.beats.map((b) => ({ ...b, at: b.at * f, len: b.len * f }));
+    concert.last *= f;
+    concert.end = concert.last + LATE_MS + MIC_LAG_MS + 200;
+    concert.clicked *= f;
+    // La altura de cada recuadro en la pantalla no cambia: solo va más deprisa o más despacio.
+    road.starts = road.starts.map((x) => x * f); road.ends = road.ends.map((x) => x * f);
+    road.items.forEach((it) => { it.at *= f; it.end *= f; });
+    road.longest *= f; road.scale /= f; road.pos *= f;
+    noteWindows(song, road).forEach((w, i) => { if (!song[i].result) song[i].window = w; });
+    if (concert.rec) {
+      Object.assign(concert.rec, { speed, at: concert.rec.at * f });
+      concert.rec.audio.playbackRate = speed;
+    }
+    if (concert.others) playOthers();
+    changeMetro();
+  }
+
+  // Los golpes que faltan, con lo elegido ahora en «Metrónomo». Los ya programados no se repiten.
+  function changeMetro() {
+    if (!concert) return;
+    const after = Math.max(concert.clicked + 40, performance.now() - concert.t0);
+    concert.clicks = makeClicks(concert.beats, metroLevel(), concert.last).filter((c) => c.at > after);
   }
 
   // Entre qué momentos se escucha cada nota. Si la de al lado es la misma, no se pisan.
@@ -3980,6 +4028,7 @@
     while (clicks.length && t0 + clicks[0].at < now + CLICK_AHEAD_MS) {
       if (rec && !rec.on && clicks[0].at >= rec.at - 5) return; // hasta que suena la grabación no se sabe cuándo cae
       const { at, kind } = clicks.shift(), t = zero + (t0 + at) / 1000;
+      concert.clicked = at;
       if (t > ctx.currentTime - (rec ? 0.15 : 0.05)) click(kind, Math.max(t, ctx.currentTime), clickOut);
     }
   }
@@ -4078,7 +4127,7 @@
     stopMic();
     concert.clickOut.disconnect();
     if (concert.rec) { concert.rec.audio.pause(); URL.revokeObjectURL(concert.rec.audio.src); }
-    if (concert.back) { clearInterval(concert.back.timer); closeStage(concert.back.out); }
+    stopOthers();
     concert = null;
     ['game', 'lanesPanel'].forEach((id) => $(id).classList.remove('listening', 'concert'));
     showGame(false);
@@ -4343,6 +4392,7 @@
   $('stopBtn').addEventListener('click', () => (listening ? stopListening() : concert ? finishConcert() : stop()));
   $('concertBtn').addEventListener('click', startConcert);
   $('conAgainBtn').addEventListener('click', startConcert);
+  $('conRestart').addEventListener('click', () => { if (concert) { closeConcert(); startConcert(); } });
   $('conBackBtn').addEventListener('click', showConcertSetup);
   $('skipBtn').addEventListener('click', () => advance(true));
   $('restartBtn').addEventListener('click', () => reset());
