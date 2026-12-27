@@ -140,6 +140,7 @@
   #score { position: relative; height: 340px; overflow-y: auto; background: #FBFAF4; color: #1A1C2B; border-radius: 10px; }
   .listening #score { height: max(312px, calc(100vh - 290px)); }
   #score svg { display: block; }
+  .playing #scorePage { padding-bottom: 90vh; } /* para que también el último renglón pueda subir arriba */
   #score .good { color: #15803D; }
   #score .low { color: #C81E1E; }
   #score .high { color: #1D4ED8; }
@@ -2312,7 +2313,7 @@
     stopListening();
     const part = pickedPart(withBeats);
     if (!part) return null;
-    song = part.notes;
+    song = part.notes; idx = 0; // si no, la partitura se abre por donde se quedó la última vez
     ref = parseFloat($('ref').value);
     tol = parseFloat($('tol').value);
     countFrom = parseInt($('keep').value, 10);
@@ -2686,6 +2687,7 @@
     score = null;
     if (!on) return;
     $('score').scrollTop = 0;
+    touchedAt = -Infinity;
     drawScore(bars);
   }
 
@@ -2776,6 +2778,9 @@
       }
     });
 
+    // paths: por dónde pasa la raya mientras dura cada nota, contando ligaduras y silencios: [{ d: negras desde que empieza, x, line, … }, …]
+    const paths = [];
+    let path = null;
     const spots = [], boxes = [], hits = []; // boxes: dónde está cada compás; hits: en el editor, cada nota y silencio
     let y = 8, html = '', carry = { ties: [], slurs: [] };
     lines.forEach((l, k) => {
@@ -2790,6 +2795,14 @@
       l.y = y; l.height = (art.bottom - art.top) * scale;
       l.end = 8 * zoom + art.width * scale;
       art.spots.forEach((spot, i) => { spots[i] ??= { x: 8 * zoom + spot.x * scale, top: top + spot.top * scale, height: (spot.bottom - spot.top) * scale, line: k, w: 24 * scale }; });
+      const place = (x, d, tie) => path?.push({ d: path.long, x: 8 * zoom + x * scale, line: k, w: 24 * scale, tie, ...tie && { top: top + tie.top * scale, height: (tie.bottom - tie.top) * scale } }) && (path.long += d);
+      l.cells.forEach((cell) => {
+        if (cell.silent) { place(cell.x0, bars.slice(cell.first, cell.last + 1).reduce((t, b) => t + b.len, 0)); return; }
+        cell.items.forEach((it) => {
+          if (it.i !== undefined && !it.c) { path = paths[it.i] = []; path.long = 0; }
+          place(it.x + 6, it.g ? 0 : it.d || 0, it.c ? around(it) : null);
+        });
+      });
       art.items.forEach((it) => { if (it.pos) hits.push({ it, line: k, x: 8 * zoom + (it.x + 6) * scale, y: (n) => top + lineY(n) * scale, scale }); });
       l.cells.forEach((c, i) => boxes.push({
         first: c.first, last: c.last, line: k, x: 8 * zoom + c.x0 * scale,
@@ -2801,7 +2814,7 @@
       <g id="scorePicked"></g><rect id="scoreNow" rx="6" width="0" height="0"/>${html}<text id="scoreSign"/><line id="scoreHead" visibility="hidden"/></svg>`;
     const notes = [];
     $('scorePage').querySelectorAll('[data-i]').forEach((el) => (notes[el.dataset.i] ??= []).push(el));
-    score = { bars, width, spots, lines, notes, boxes, hits, line: -1 };
+    score = { bars, width, spots, paths, lines, notes, boxes, hits, line: -1 };
     song.forEach((n, i) => { if (n.result) markScore(i); });
     if (song[idx]) pointScore();
   }
@@ -2860,7 +2873,7 @@
           it.x = x;
           x += it.adv * (it.g ? 1 : 1 + stretch);
           all.push(it);
-          if (it.i !== undefined && !it.c) spots[it.i] = { x: it.x + 6, top: Math.min(-14, highest(it) - 12), bottom: Math.max(54, lowest(it) + 12) };
+          if (it.i !== undefined && !it.c) spots[it.i] = { x: it.x + 6, ...around(it) };
         });
         art += drawBeams(cell, reach);
         art += drawTuplets(cell.items, reach);
@@ -2878,6 +2891,7 @@
   }
 
   const highest = (it) => lineY(it.p[it.p.length - 1][0]), lowest = (it) => lineY(it.p[0][0]);
+  function around(it) { return { top: Math.min(-14, highest(it) - 12), bottom: Math.max(54, lowest(it) + 12) }; } // el recuadro amarillo
 
   // Plicas juntas hacia el mismo lado y barras de unión.
   function drawBeams(cell, reach) {
@@ -3853,28 +3867,61 @@
   // Señala la nota que toca y deja su renglón a la vista.
   function pointScore() {
     if (!score?.spots[idx]) return;
-    const { x, top, height, w, line: k } = score.spots[idx];
+    markNow(score.spots[idx]);
+    if (!listening && !concert) song.forEach((n, i) => score.notes[i]?.forEach((el) => el.classList.toggle('good', i < idx && n.time !== null && !n.skipped)));
+    showLine(score.spots[idx].line);
+  }
+  function markNow({ x, top, height, w }) {
     const mark = $('scoreNow');
     mark.setAttribute('x', x - w / 2); mark.setAttribute('y', top);
     mark.setAttribute('width', w); mark.setAttribute('height', height);
     $('scoreSign').setAttribute('x', x); $('scoreSign').setAttribute('y', top - 1); // encima, sin tapar la nota
-    if (!listening && !concert) song.forEach((n, i) => score.notes[i]?.forEach((el) => el.classList.toggle('good', i < idx && n.time !== null && !n.skipped)));
-    if (k === score.line) return;
-    score.line = k;
-    $('score').scrollTo({ top: Math.max(0, score.lines[k].y - 14), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
 
-  // Con reloj (al escuchar y en el concierto), una raya avanza entre nota y nota.
+  // El renglón que toca, siempre arriba. Se mueve desde aquí y no con el scroll suave del navegador, que se
+  // puede quedar a medias. Si alguien mueve la partitura con el dedo, se le deja un momento.
+  const SCROLL_MS = 350, TOUCH_MS = 3000;
+  let scrollRaf = 0, touchedAt = -Infinity;
+  const lineTop = (k) => Math.min(Math.max(0, score.lines[k].y - 14), $('score').scrollHeight - $('score').clientHeight);
+  function showLine(k, again) {
+    if (k === score.line && !again) return;
+    const view = $('score'), from = view.scrollTop, t0 = performance.now(), me = score;
+    const ms = score.line < 0 || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : SCROLL_MS;
+    score.line = k;
+    cancelAnimationFrame(scrollRaf);
+    const frame = () => {
+      scrollRaf = 0;
+      if (score !== me) return;
+      const p = ms ? Math.min(1, (performance.now() - t0) / ms) : 1;
+      view.scrollTop = from + (lineTop(k) - from) * (1 - (1 - p) ** 2);
+      if (p < 1) scrollRaf = requestAnimationFrame(frame);
+    };
+    frame();
+  }
+  ['touchstart', 'touchmove', 'wheel'].forEach((e) => $('score').addEventListener(e, () => {
+    touchedAt = performance.now();
+    cancelAnimationFrame(scrollRaf); scrollRaf = 0;
+  }, { passive: true }));
+
+  // Con reloj (al escuchar y en el concierto), una raya avanza entre nota y nota, también por las notas
+  // ligadas y los silencios: si siguen en otro renglón, se pasa a él.
   function moveScoreHead(ms) {
-    const at = score.spots[idx], next = score.spots[idx + 1];
-    if (!at) return;
+    const at = score.spots[idx], path = score.paths[idx];
+    if (!at || !path?.length) return;
     const from = road.starts[idx], to = road.starts[idx + 1] ?? road.ends[idx];
-    const goal = next && next.line === at.line ? next.x : score.lines[at.line].end;
-    const x = at.x + (goal - at.x) * Math.max(0, Math.min(1, (ms - from) / Math.max(1, to - from)));
-    const head = $('scoreHead');
+    const d = path.long * Math.max(0, Math.min(1, (ms - from) / Math.max(1, to - from)));
+    const k = Math.max(0, path.findLastIndex((p) => p.d <= d + 1e-6)), here = path[k];
+    const next = path[k + 1] ?? score.spots[idx + 1], until = path[k + 1]?.d ?? path.long;
+    const goal = next && next.line === here.line ? next.x : score.lines[here.line].end;
+    const x = here.x + (goal - here.x) * Math.max(0, Math.min(1, (d - here.d) / Math.max(0.001, until - here.d)));
+    const head = $('scoreHead'), row = score.lines[here.line];
+    const [top, height] = here.line === at.line ? [at.top, at.height] : here.tie ? [here.top, here.height] : [row.y, row.height];
     head.setAttribute('visibility', 'visible');
     head.setAttribute('x1', x); head.setAttribute('x2', x);
-    head.setAttribute('y1', at.top); head.setAttribute('y2', at.top + at.height);
+    head.setAttribute('y1', top); head.setAttribute('y2', top + height);
+    if (score.tied !== here) { score.tied = here; if (here.tie) markNow(here); }
+    const lost = !scrollRaf && performance.now() - touchedAt > TOUCH_MS && Math.abs($('score').scrollTop - lineTop(here.line)) > 2;
+    showLine(here.line, lost);
   }
 
   function markScore(i) {
