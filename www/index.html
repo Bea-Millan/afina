@@ -40,7 +40,7 @@
   #curDetected { font-size: 16px; color: var(--muted); margin-top: 4px; }
   #progressTxt { margin-left: auto; white-space: pre; text-align: right; color: var(--muted); font-size: 14px; }
 
-  /* La cuenta 3, 2, 1 con la nota afinada: ocupa el sitio de «3 / 42», para que nada se mueva. */
+  /* La cuenta atrás con la nota afinada: ocupa el sitio de «3 / 42», para que nada se mueva. */
   #count { display: none; position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 76px; height: 76px; border-radius: 50%;
     background: var(--ok); color: #0E1020; font-size: 52px; font-weight: 800; align-items: center; justify-content: center; }
   #game.counting #count { display: flex; }
@@ -269,6 +269,15 @@
           <option value="10">Difícil (±10)</option>
         </select>
       </label>
+      <label>Mantener cada nota
+        <select id="keep">
+          <option value="1">1 segundo</option>
+          <option value="2" selected>2 segundos</option>
+          <option value="3">3 segundos</option>
+          <option value="4">4 segundos</option>
+          <option value="5">5 segundos</option>
+        </select>
+      </label>
       <label>De oído
         <select id="ear">
           <option value="">No, la aguja se ve siempre</option>
@@ -360,7 +369,7 @@
         <input type="checkbox" id="speakerMusic"> Suena música por el altavoz
       </label>
     </div>
-    <p class="muted" style="margin: 8px 0 0">En «Empezar», cada nota te espera hasta que la afinas: se pone verde, cuenta 3, 2, 1 mientras la mantienes y pasa a la siguiente. Sin ritmo y sin mirar el arco. En «Concierto» las notas pasan solas y al final ves cómo ha ido. La velocidad y el metrónomo se cambian allí, mientras suena.</p>
+    <p class="muted" style="margin: 8px 0 0">En «Empezar», cada nota te espera hasta que la afinas: se pone verde, cuenta hacia atrás mientras la mantienes y pasa a la siguiente. Sin ritmo y sin mirar el arco. En «Concierto» las notas pasan solas y al final ves cómo ha ido. La velocidad y el metrónomo se cambian allí, mientras suena.</p>
     <p class="muted" id="err" style="margin: 8px 0 0"></p>
   </section>
 
@@ -1105,7 +1114,8 @@
 
   // ---------- Estado ----------
   const $ = (id) => document.getElementById(id);
-  const COUNT = 3, STEP_MS = 1000; // nota afinada: cuenta 3, 2, 1 y pasa a la siguiente
+  const STEP_MS = 1000;      // lo que dura cada número de la cuenta atrás
+  let countFrom = 2;         // desde dónde cuenta con la nota afinada: ajuste «Mantener cada nota»
   const PAUSE_MS = 1500;     // si se corta el sonido (cambio de arco), la cuenta espera esto
   const OFF_MS = 300;        // desafinada menos que esto (un temblor, el vibrato) no borra la cuenta
   const ORNAMENT_MS = 90;    // una notita de adorno es rápida: basta con que suene un momento
@@ -1152,7 +1162,7 @@
   $('freePieces').hidden = !FREE.length;
   // La importada o la obra elegida, o undefined si es un ejemplo o «Mis notas».
   const pickedPiece = (pick = $('song').value) => pieces.find((p) => 'p:' + p.id === pick) || FREE.find((p) => 'l:' + p.id === pick);
-  ['song', 'tol', 'ref', 'drone', 'ear', 'pizz', 'view'].forEach((k) => { const v = store.get(k, null); if (v !== null) $(k).value = v; });
+  ['song', 'tol', 'keep', 'ref', 'drone', 'ear', 'pizz', 'view'].forEach((k) => { const v = store.get(k, null); if (v !== null) $(k).value = v; });
   $('customNotes').value = store.get('custom', $('customNotes').value);
   $('speakerMusic').checked = store.get('speaker', '0') === '1';
   if ($('song').selectedIndex < 0) $('song').value = 'estrellita';
@@ -1437,7 +1447,7 @@
   $('toBar').addEventListener('change', () => { const v = +$('toBar').value; setRange(Math.min(v, +$('fromBar').value), v); });
   $('wholeBtn').addEventListener('click', () => setRange(0, $('toBar').options.length - 1));
   $('song').addEventListener('change', () => selectSong($('song').value));
-  ['tol', 'ref', 'drone', 'ear', 'pizz', 'metro', 'view'].forEach((k) => $(k).addEventListener('change', () => store.set(k, $(k).value)));
+  ['tol', 'keep', 'ref', 'drone', 'ear', 'pizz', 'metro', 'view'].forEach((k) => $(k).addEventListener('change', () => store.set(k, $(k).value)));
   $('view').addEventListener('change', () => toggleCustom());
   $('customNotes').addEventListener('input', () => { store.set('custom', $('customNotes').value); renderRange(); });
   $('speakerMusic').addEventListener('change', () => store.set('speaker', $('speakerMusic').checked ? '1' : '0'));
@@ -2243,6 +2253,7 @@
     song = part.notes;
     ref = parseFloat($('ref').value);
     tol = parseFloat($('tol').value);
+    countFrom = parseInt($('keep').value, 10);
     try {
       if (!stream) await startMic($('speakerMusic').checked || !!$('drone').value);
       // Solo se buscan notas tan agudas si la pieza las tiene (hasta el Mi7)
@@ -4251,7 +4262,7 @@
     else hintOff(target, cents);
   }
 
-  // Con la aguja a la vista y sin estar afinada, espera a que mueva el dedo. Si lo estaba, sigue la cuenta 3, 2, 1.
+  // Con la aguja a la vista y sin estar afinada, espera a que mueva el dedo. Si lo estaba, sigue la cuenta atrás.
   function watchCheck(now, heard, cents) {
     if (heard) check.silentSince = null; else check.silentSince ??= now;
     const silentMs = heard ? 0 : now - check.silentSince;
@@ -4367,12 +4378,12 @@
       if (lastInTune !== null) heldMs += dt;
       lastInTune = now; offSince = null;
       foundAt ??= now;
-      const p = Math.min(1, heldMs / (target.ornament ? ORNAMENT_MS : COUNT * STEP_MS));
+      const p = Math.min(1, heldMs / (target.ornament ? ORNAMENT_MS : countFrom * STEP_MS));
       $('holdBar').style.width = (p * 100) + '%';
       $('needle').style.background = 'var(--ok)';
       setHint(target.firstTry ? '✓ ¡Afinada a la primera! Mantén…' : '✓ ¡Afinada! Mantén…', 'var(--ok)');
       if (p >= 1) advance(false);
-      else if (!target.ornament) showCount(COUNT - Math.floor(heldMs / STEP_MS));
+      else if (!target.ornament) showCount(countFrom - Math.floor(heldMs / STEP_MS));
     } else {
       missHold(now, false);
       $('needle').style.background = cents > 0 ? 'var(--high)' : 'var(--low)';
