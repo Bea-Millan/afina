@@ -24,9 +24,13 @@ cd android && ./gradlew assembleDebug
 
 Los APK firman siempre con la misma clave de depuración (`android/app/debug.keystore`), así que cada versión nueva se instala encima de la anterior.
 
+## Los ajustes
+
+«⚙️ Ajustes», arriba a la derecha, guarda lo que se elige una vez y vale para todas las piezas: la exigencia, el La de referencia, cuánto se mantiene cada nota, «De oído», la cuerda al aire, el bordón, la música por el altavoz y si se ven las cuerdas o la partitura. No sale mientras se toca. En la pantalla principal queda lo de cada pieza: cuál es, qué compases y cómo tocarla; añadir, corregir o quitar partituras está plegado debajo. La velocidad y el metrónomo están en la pantalla del concierto. El botón «atrás» del móvil cierra los ajustes.
+
 ## Añadir partituras
 
-En la app, «🎼 Añadir partitura» importa MusicXML (`.musicxml`, `.xml` o `.mxl`). Se guarda solo en el móvil. Se saltan los silencios, las notitas de adorno se piden muy cortas (y no bloquean si no se oyen) y las notas unidas con ligadura cuentan como una. Las notas guía del piano se quitan; si el archivo no las trae marcadas, se toman por piano las que suenan mientras otra voz está en silencio. En dobles cuerdas se muestran todas las notas y el micro puntúa la que cambia (si cambian varias, la más aguda).
+En la app, dentro de «🎼 Añadir y corregir partituras», «Añadir partitura» importa MusicXML (`.musicxml`, `.xml` o `.mxl`). Se guarda solo en el móvil. Se saltan los silencios, las notitas de adorno se piden muy cortas (y no bloquean si no se oyen) y las notas unidas con ligadura cuentan como una. Las notas guía del piano se quitan; si el archivo no las trae marcadas, se toman por piano las que suenan mientras otra voz está en silencio. En dobles cuerdas se muestran todas las notas y el micro puntúa la que cambia (si cambian varias, la más aguda).
 
 Si la partitura tiene varias partes, se elige una al añadirla. Cada pentagrama cuenta como una parte, aunque dos violines compartan el mismo `<part>`, y las que se llaman igual se numeran de arriba abajo (Violín 1, Violín 2…). La mano izquierda del piano no se ofrece. Con «🎶 Que las otras partes suenen de fondo», «Escuchar» y «Concierto» tocan también las demás, todas con sonido de violín y más suaves, y los silencios largos duran lo que dice la partitura. En «Concierto» hacen falta auriculares, porque el micro oiría a los demás. En «Empezar» no suenan: ahí no hay reloj. Las partituras añadidas antes de esta opción no guardaron las otras partes: hay que añadirlas otra vez.
 
@@ -34,7 +38,7 @@ Si la partitura tiene varias partes, se elige una al añadirla. Cada pentagrama 
 
 ### Las cuerdas o la partitura
 
-En «Qué se ve» se elige entre las cuatro cuerdas, con recuadros que miden lo que dura cada nota, y la partitura en pentagrama. Las dos valen para «Empezar», «Concierto» y «Escuchar». El pentagrama se dibuja en la propia app a partir del MusicXML: notas, silencios, alteraciones, ligaduras, dobles cuerdas, adornos, trinos, staccato y repeticiones (se ven, pero no se hacen). No salen matices, arcos ni digitaciones. Las partituras importadas antes de la versión 14 no guardaron lo necesario: hay que añadirlas otra vez.
+En «⚙️ Ajustes», con «Qué se ve», se elige entre las cuatro cuerdas, con recuadros que miden lo que dura cada nota, y la partitura en pentagrama. Las dos valen para «Empezar», «Concierto» y «Escuchar». El pentagrama se dibuja en la propia app a partir del MusicXML: notas, silencios, alteraciones, ligaduras, dobles cuerdas, adornos, trinos, staccato y repeticiones (se ven, pero no se hacen). No salen matices, arcos ni digitaciones. Las partituras importadas antes de la versión 14 no guardaron lo necesario: hay que añadirlas otra vez.
 
 Las notas de violín de `www/violin` vienen de [VSCO 2 Community Edition](https://versilian-studios.com/vsco-community/) (Versilian Studios), editadas en [tonejs-instruments](https://github.com/nbrosowsky/tonejs-instruments) (N. P. Brosowsky, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) y aquí recortadas, afinadas e igualadas de volumen.
 

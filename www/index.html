@@ -31,6 +31,27 @@
   .muted { color: var(--muted); font-size: 14px; }
   .hidden { display: none !important; }
 
+  select { max-width: 100%; text-overflow: ellipsis; }
+  label { min-width: 0; max-width: 100%; }
+  #song { width: 100%; }
+
+  /* Ajustes: ocupa toda la pantalla y se desliza por dentro */
+  #settings { width: 100%; max-width: none; height: 100vh; height: 100dvh; max-height: none; margin: 0; padding: 0; border: none;
+    background: var(--bg); color: var(--ink); }
+  #settings[open] { display: flex; flex-direction: column; }
+  .setHead, .setBody { width: 100%; max-width: 760px; margin: 0 auto; padding: 0 12px; }
+  .setHead { display: flex; justify-content: space-between; align-items: center; padding-top: max(12px, env(safe-area-inset-top)); padding-bottom: 12px; }
+  .setHead h2 { margin: 0; font-size: 22px; }
+  .setBody { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 14px;
+    padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+  .setBody .panel { flex: none; display: flex; flex-direction: column; gap: 16px; }
+  .setBody h3 { margin: 0; font-size: 17px; }
+  .setBody label { color: var(--ink); font-size: 16px; font-weight: 600; }
+  .setBody label span { color: var(--muted); font-size: 14px; font-weight: 400; }
+  .setBody .check { flex-direction: row; align-items: center; gap: 10px; min-height: 44px; margin-bottom: -12px; }
+  .setBody input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(--la); }
+  .playing #setBtn, .picking-bars #setBtn { display: none; }
+
   /* Nota actual */
   #current { position: relative; display: flex; align-items: center; gap: 16px; min-height: 100px; } /* fijo: que la partitura no salte al cambiar de nota */
   #curNote { font-size: clamp(56px, 16vw, 96px); font-weight: 800; line-height: 1; min-width: 2.2em; }
@@ -229,7 +250,10 @@
 <main>
   <div class="row" style="justify-content: space-between">
     <h1>Afina</h1>
-    <span class="muted" id="micState">Micro apagado</span>
+    <span class="row">
+      <span class="muted" id="micState">Micro apagado</span>
+      <button id="setBtn">⚙️ Ajustes</button>
+    </span>
   </div>
 
   <!-- Afinar las cuerdas: lo primero al abrir -->
@@ -249,106 +273,28 @@
       <button id="tRefBtn" class="hidden">🔊 Oír la cuerda</button>
       <button id="tDoneBtn">Ya está afinado, a tocar</button>
     </div>
-    <div class="row" style="margin-top: 12px">
-      <label>La de referencia
-        <select id="ref">
-          <option value="440">440 Hz</option>
-          <option value="441">441 Hz</option>
-          <option value="442">442 Hz</option>
-        </select>
-      </label>
-    </div>
     <p class="muted" id="tErr" style="margin: 8px 0 0"></p>
   </section>
 
-  <!-- Ajustes -->
+  <!-- Elegir la pieza y cómo tocarla -->
   <section class="panel hidden" id="setup">
-    <div class="row">
-      <label>Pieza
-        <select id="song">
-          <option value="estrellita">Estrellita (La mayor)</option>
-          <option value="escala1">Escala de La mayor · 1 octava</option>
-          <option value="escala2">Escala de La mayor · 2 octavas</option>
-          <option value="aire">Cuerdas al aire</option>
-          <option value="custom">Mis notas…</option>
-          <optgroup label="Obras" id="freePieces"></optgroup>
-          <optgroup label="Mis partituras" id="myPieces"></optgroup>
-        </select>
-      </label>
-      <label>Exigencia
-        <select id="tol">
-          <option value="25">Fácil (±25 cents)</option>
-          <option value="15" selected>Normal (±15)</option>
-          <option value="10">Difícil (±10)</option>
-        </select>
-      </label>
-      <label>Mantener cada nota
-        <select id="keep">
-          <option value="1">1 segundo</option>
-          <option value="2" selected>2 segundos</option>
-          <option value="3">3 segundos</option>
-          <option value="4">4 segundos</option>
-          <option value="5">5 segundos</option>
-        </select>
-      </label>
-      <label>De oído
-        <select id="ear">
-          <option value="">No, la aguja se ve siempre</option>
-          <option value="1">Sí, la aguja solo comprueba</option>
-        </select>
-      </label>
-      <label>Cuerda al aire (pizzicato)
-        <select id="pizz">
-          <option value="">No</option>
-          <option value="1">Sí, suena antes de tocar</option>
-        </select>
-      </label>
-      <label>Bordón (nota grave de fondo)
-        <select id="drone">
-          <option value="">Sin bordón</option>
-          <option value="57">La grave</option>
-          <option value="50">Re grave</option>
-          <option value="55">Sol grave</option>
-        </select>
-      </label>
-      <label>Qué se ve
-        <select id="view">
-          <option value="strings">Las cuerdas</option>
-          <option value="score">La partitura</option>
-        </select>
-      </label>
-    </div>
-    <p class="muted" style="margin: 10px 0 0"><b>De oído:</b> en «Empezar», la aguja está escondida. Busca la nota escuchándote y, cuando creas que está afinada, déjala quieta: entonces sale la aguja y ves si está en el centro.</p>
-    <p class="muted" style="margin: 6px 0 0"><b>Cuerda al aire:</b> en «Empezar», cada vez que toca un Sol, un Re, un La o un Mi, la app pellizca esa cuerda para que lo compares con el tuyo.</p>
-    <p class="muted" style="margin: 6px 0 0"><b>Bordón:</b> una nota grave que suena todo el rato, como en una gaita. Mejor con auriculares.</p>
-    <p id="oldPiece" class="hidden" role="status" style="margin: 10px 0 0; color: var(--warn)">Esta partitura se añadió con una versión anterior de Afina y pueden faltarle notas, como las notitas de adorno, o sobrarle las del piano. Añádela otra vez con «🎼 Añadir partitura».</p>
-    <p id="noScore" class="hidden" role="status" style="margin: 10px 0 0; color: var(--warn)">Para ver esta pieza en la partitura, añádela otra vez con «🎼 Añadir partitura». Mientras tanto se ve con las cuerdas.</p>
+    <label>Pieza
+      <select id="song">
+        <option value="estrellita">Estrellita (La mayor)</option>
+        <option value="escala1">Escala de La mayor · 1 octava</option>
+        <option value="escala2">Escala de La mayor · 2 octavas</option>
+        <option value="aire">Cuerdas al aire</option>
+        <option value="custom">Mis notas…</option>
+        <optgroup label="Obras" id="freePieces"></optgroup>
+        <optgroup label="Mis partituras" id="myPieces"></optgroup>
+      </select>
+    </label>
+    <p id="oldPiece" class="hidden" role="status" style="margin: 10px 0 0; color: var(--warn)">Esta partitura se añadió con una versión anterior de Afina y pueden faltarle notas, como las notitas de adorno, o sobrarle las del piano. Añádela otra vez en «🎼 Añadir y corregir partituras».</p>
+    <p id="noScore" class="hidden" role="status" style="margin: 10px 0 0; color: var(--warn)">Para ver esta pieza en la partitura, añádela otra vez en «🎼 Añadir y corregir partituras». Mientras tanto se ve con las cuerdas.</p>
     <div id="customBox" class="hidden" style="margin-top: 10px">
       <label>Notas separadas por espacios (La4, Do#5, Sib4… o A4, C#5, Bb4…). Dobles cuerdas con +: La4+Mi5. Notitas de adorno entre paréntesis: (Do5)
         <textarea id="customNotes" spellcheck="false">La4 Si4 Do#5 Re5 Mi5 Re5 Do#5 Si4 La4</textarea>
       </label>
-    </div>
-    <div id="partBox" class="hidden" style="margin-top: 10px">
-      <label>Esta partitura tiene varias partes. ¿Cuál tocas?
-        <select id="partSel"></select>
-      </label>
-      <div class="row" style="margin-top: 8px">
-        <button class="primary" id="partOk">Añadir esta parte</button>
-        <button id="partCancel">Cancelar</button>
-      </div>
-    </div>
-    <div class="row" style="margin-top: 12px">
-      <button id="importBtn">🎼 Añadir partitura (MusicXML)</button>
-      <button id="editBtn">✏️ Corregir esta partitura</button>
-      <button id="newBtn">📝 Escribir una nueva</button>
-      <button id="delPieceBtn" class="hidden">Quitar esta partitura</button>
-      <input type="file" id="xmlFile" class="hidden">
-    </div>
-    <p class="muted" id="importMsg" role="status" style="margin: 8px 0 0"></p>
-    <div id="draftBox" class="row hidden" style="margin-top: 8px">
-      <span id="draftMsg" style="color: var(--warn)"></span>
-      <button id="draftOpen">Seguir</button>
-      <button id="draftDrop">Descartar</button>
     </div>
     <div id="rangeBox" style="margin-top: 12px">
       <div class="row" style="align-items: flex-end">
@@ -361,14 +307,6 @@
         <input type="checkbox" id="again"> 🔁 Repetir estos compases sin parar (en «Empezar» y «Escuchar»)
       </label>
     </div>
-    <div id="recBox" class="hidden" style="margin-top: 12px">
-      <div class="row">
-        <button id="recBtn">🎹 Añadir la grabación del acompañamiento</button>
-        <button id="recDel" class="hidden">Quitar la grabación</button>
-        <input type="file" id="recFile" class="hidden" accept="audio/*">
-      </div>
-      <p class="muted" id="recMsg" role="status" style="margin: 8px 0 0"></p>
-    </div>
     <label id="backBox" class="hidden" style="flex-direction: row; align-items: center; gap: 8px; min-height: 44px; margin-top: 12px">
       <input type="checkbox" id="backOn"> <span id="backTxt"></span>
     </label>
@@ -378,12 +316,42 @@
       <button class="big" id="concertBtn">🎸 Concierto</button>
       <button class="big" id="listenBtn">🔊 Escuchar</button>
       <button id="tuneBtn">🎻 Afinar las cuerdas</button>
-      <label style="flex-direction: row; align-items: center; gap: 8px">
-        <input type="checkbox" id="speakerMusic"> Suena música por el altavoz
-      </label>
     </div>
     <p class="muted" style="margin: 8px 0 0">En «Empezar», cada nota te espera hasta que la afinas: se pone verde, cuenta hacia atrás mientras la mantienes y pasa a la siguiente. Sin ritmo y sin mirar el arco. En «Concierto» las notas pasan solas y al final ves cómo ha ido. La velocidad y el metrónomo se cambian allí, mientras suena.</p>
     <p class="muted" id="err" style="margin: 8px 0 0"></p>
+    <p class="muted" id="importMsg" role="status" style="margin: 8px 0 0"></p>
+    <div id="draftBox" class="row hidden" style="margin-top: 8px">
+      <span id="draftMsg" style="color: var(--warn)"></span>
+      <button id="draftOpen">Seguir</button>
+      <button id="draftDrop">Descartar</button>
+    </div>
+    <details id="scoresBox" style="margin-top: 12px">
+      <summary>🎼 Añadir y corregir partituras</summary>
+      <div class="row" style="margin-top: 12px">
+        <button id="importBtn">Añadir partitura (MusicXML)</button>
+        <button id="editBtn">✏️ Corregir esta partitura</button>
+        <button id="newBtn">📝 Escribir una nueva</button>
+        <button id="delPieceBtn" class="hidden">Quitar esta partitura</button>
+        <input type="file" id="xmlFile" class="hidden">
+      </div>
+      <div id="partBox" class="hidden" style="margin-top: 10px">
+        <label>Esta partitura tiene varias partes. ¿Cuál tocas?
+          <select id="partSel"></select>
+        </label>
+        <div class="row" style="margin-top: 8px">
+          <button class="primary" id="partOk">Añadir esta parte</button>
+          <button id="partCancel">Cancelar</button>
+        </div>
+      </div>
+      <div id="recBox" class="hidden" style="margin-top: 12px">
+        <div class="row">
+          <button id="recBtn">🎹 Añadir la grabación del acompañamiento</button>
+          <button id="recDel" class="hidden">Quitar la grabación</button>
+          <input type="file" id="recFile" class="hidden" accept="audio/*">
+        </div>
+        <p class="muted" id="recMsg" role="status" style="margin: 8px 0 0"></p>
+      </div>
+    </details>
   </section>
 
   <!-- Elegir los compases tocándolos -->
@@ -557,7 +525,7 @@
         <label>Velocidad: <b id="accSpeedTxt">100 %</b>
           <input type="range" id="accSpeed" min="50" max="110" step="5" value="100">
         </label>
-        <p class="muted" style="margin: 0">El audio solo se usa en este dispositivo; no se sube a ningún sitio. Si suena por altavoz mientras tocas, marca «Suena música por el altavoz» antes de empezar.</p>
+        <p class="muted" style="margin: 0">El audio solo se usa en este dispositivo; no se sube a ningún sitio. Si suena por altavoz mientras tocas, marca «Suena música por el altavoz» en «⚙️ Ajustes» antes de empezar.</p>
         <audio id="acc" preload="auto"></audio>
       </div>
     </details>
@@ -565,6 +533,86 @@
   <p class="muted" id="version" style="margin: 0; text-align: center">Afina · versión de desarrollo</p>
   <p class="muted" style="margin: 0; text-align: center; font-size: 12px">Sonido de violín: VSCO 2 CE y tonejs-instruments (CC BY 3.0). Símbolos: Bravura (OFL). Obras: ediciones de dominio público.</p>
 </main>
+
+<!-- Ajustes: lo que se elige una vez y vale para todas las piezas -->
+<dialog id="settings" aria-labelledby="setTitle">
+  <div class="setHead">
+    <h2 id="setTitle">Ajustes</h2>
+    <button class="primary" id="setClose">Listo</button>
+  </div>
+  <div class="setBody">
+    <section class="panel">
+      <h3>🎯 Afinación</h3>
+      <label>Exigencia
+        <select id="tol">
+          <option value="25">Fácil (±25 cents)</option>
+          <option value="15" selected>Normal (±15)</option>
+          <option value="10">Difícil (±10)</option>
+        </select>
+        <span>Cuánto se puede apartar la nota y seguir contando como afinada. Vale para «Empezar» y «Concierto».</span>
+      </label>
+      <label>La de referencia
+        <select id="ref">
+          <option value="440">440 Hz</option>
+          <option value="441">441 Hz</option>
+          <option value="442">442 Hz</option>
+        </select>
+        <span>Lo normal es 440. Si lo cambias, vuelve a afinar las cuerdas.</span>
+      </label>
+    </section>
+    <section class="panel">
+      <h3>▶ En «Empezar»</h3>
+      <label>Mantener cada nota
+        <select id="keep">
+          <option value="1">1 segundo</option>
+          <option value="2" selected>2 segundos</option>
+          <option value="3">3 segundos</option>
+          <option value="4">4 segundos</option>
+          <option value="5">5 segundos</option>
+        </select>
+        <span>Lo que hay que aguantar la nota afinada para pasar a la siguiente.</span>
+      </label>
+      <label>De oído
+        <select id="ear">
+          <option value="">No, la aguja se ve siempre</option>
+          <option value="1">Sí, la aguja solo comprueba</option>
+        </select>
+        <span>Con «Sí», la aguja está escondida. Busca la nota escuchándote y, cuando creas que está afinada, déjala quieta: entonces sale la aguja y ves si está en el centro.</span>
+      </label>
+      <label>Cuerda al aire (pizzicato)
+        <select id="pizz">
+          <option value="">No</option>
+          <option value="1">Sí, suena antes de tocar</option>
+        </select>
+        <span>Con «Sí», cada vez que toca un Sol, un Re, un La o un Mi, la app pellizca esa cuerda para que lo compares con el tuyo.</span>
+      </label>
+    </section>
+    <section class="panel">
+      <h3>🔊 Sonido</h3>
+      <label>Bordón (nota grave de fondo)
+        <select id="drone">
+          <option value="">Sin bordón</option>
+          <option value="57">La grave</option>
+          <option value="50">Re grave</option>
+          <option value="55">Sol grave</option>
+        </select>
+        <span>Suena todo el rato, como en una gaita. Mejor con auriculares.</span>
+      </label>
+      <label class="check"><input type="checkbox" id="speakerMusic"> Suena música por el altavoz</label>
+      <span class="muted">Márcalo si pones música por el altavoz mientras tocas, para que el micro no se confunda.</span>
+    </section>
+    <section class="panel">
+      <h3>👀 Pantalla</h3>
+      <label>Qué se ve
+        <select id="view">
+          <option value="strings">Las cuerdas</option>
+          <option value="score">La partitura</option>
+        </select>
+        <span>Lo que sale mientras tocas o escuchas.</span>
+      </label>
+    </section>
+  </div>
+</dialog>
 
 <script src="piezas.js"></script>
 <script>
@@ -2256,6 +2304,7 @@
   function showGame(on) {
     ['game', 'lanesPanel'].forEach((id) => $(id).classList.toggle('hidden', !on));
     document.body.classList.toggle('playing', on);
+    if (on) $('settings').close();
   }
 
   // Prepara la pieza elegida y el micro. Devuelve lo que se va a tocar, o null (y el aviso en pantalla) si no se puede.
@@ -2997,6 +3046,7 @@
     $('setup').classList.add('hidden');
     ['picker', 'lanesPanel'].forEach((id) => $(id).classList.remove('hidden'));
     $('lanesPanel').classList.add('picking');
+    document.body.classList.add('picking-bars');
     ['road', 'lanes'].forEach((id) => $(id).classList.add('hidden'));
     $('score').classList.remove('hidden');
     setLive(null, true);
@@ -3025,6 +3075,7 @@
   function closePicker() {
     picking = score = null;
     $('lanesPanel').classList.remove('picking');
+    document.body.classList.remove('picking-bars');
     ['picker', 'lanesPanel'].forEach((id) => $(id).classList.add('hidden'));
     $('setup').classList.remove('hidden');
     $('rangeBox').scrollIntoView({ block: 'center' });
@@ -3220,7 +3271,7 @@
     const notes = pickedNotes();
     if (!notes) return;
     const pick = $('song').value, piece = pickedPiece(pick), saved = pickedBars(notes);
-    if (!saved) { $('err').textContent = 'Para corregir esta partitura, añádela antes otra vez con «🎼 Añadir partitura».'; return; }
+    if (!saved) { $('err').textContent = 'Para corregir esta partitura, añádela antes otra vez con «Añadir partitura».'; return; }
     if (!dropDraft(true)) return;
     const bars = structuredClone(saved);
     if (piece?.play?.length && !bars.some((b) => b.q)) guessTempos(bars, notes, piece.play);
@@ -4419,7 +4470,7 @@
   $('tStartBtn').addEventListener('click', startTuning);
   $('tDoneBtn').addEventListener('click', leaveTuner);
   $('tRefBtn').addEventListener('click', () => { clearTuneMeter(); playTone([STRINGS[tuneIdx].midi], 2); });
-  $('ref').addEventListener('change', () => { ref = parseFloat($('ref').value); tuned = [false, false, false, false]; if (stream) selectString(TUNE_ORDER[0]); else showTuner(); });
+  $('ref').addEventListener('change', () => { ref = parseFloat($('ref').value); tuned = [false, false, false, false]; if (stream) selectString(TUNE_ORDER[0]); else if (!$('tuner').classList.contains('hidden')) showTuner(); });
   $('tuneBtn').addEventListener('click', showTuner);
   renderStrings();
   $('startBtn').addEventListener('click', start);
@@ -4436,6 +4487,14 @@
   $('barBack').addEventListener('click', () => barStep(-1));
   $('barNext').addEventListener('click', () => barStep(1));
   $('againBtn').addEventListener('click', () => { $('summary').classList.add('hidden'); $('setup').classList.remove('hidden'); });
+
+  // ---------- El menú de ajustes ----------
+  // Abrirlo cuenta como una página más, para que el botón «atrás» del móvil lo cierre en vez de salir de Afina.
+  const settings = $('settings'), past = window.history;
+  $('setBtn').addEventListener('click', () => { settings.showModal(); past.pushState({ settings: true }, ''); });
+  $('setClose').addEventListener('click', () => settings.close());
+  settings.addEventListener('close', () => { if (past.state?.settings) past.back(); });
+  addEventListener('popstate', () => settings.close());
 
   // ---------- Acompañamiento ----------
   const acc = $('acc');
