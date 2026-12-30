@@ -26,7 +26,7 @@ Los APK firman siempre con la misma clave de depuración (`android/app/debug.key
 
 ## Los ajustes
 
-«⚙️ Ajustes», arriba a la derecha, guarda lo que se elige una vez y vale para todas las piezas: la exigencia, el La de referencia, cuánto se mantiene cada nota, «De oído», la cuerda al aire, el bordón, la música por el altavoz y si se ven las cuerdas o la partitura. No sale mientras se toca. En la pantalla principal queda lo de cada pieza: cuál es, qué compases y cómo tocarla; añadir, corregir o quitar partituras está plegado debajo. La velocidad y el metrónomo están en la pantalla del concierto. El botón «atrás» del móvil cierra los ajustes.
+«⚙️ Ajustes», arriba a la derecha, guarda lo que se elige una vez y vale para todas las piezas: la exigencia, el La de referencia, cuánto se mantiene cada nota, «De oído», la cuerda al aire, el bordón, la música por el altavoz, si se ven las cuerdas o la partitura y si se ve la posición de la mano. No sale mientras se toca. En la pantalla principal queda lo de cada pieza: cuál es, qué compases y cómo tocarla; añadir, corregir o quitar partituras está plegado debajo. La velocidad y el metrónomo están en la pantalla del concierto. El botón «atrás» del móvil cierra los ajustes.
 
 ## Añadir partituras
 
@@ -38,7 +38,7 @@ Si la partitura tiene varias partes, se elige una al añadirla. Cada pentagrama 
 
 ### Las cuerdas o la partitura
 
-En «⚙️ Ajustes», con «Qué se ve», se elige entre las cuatro cuerdas, con recuadros que miden lo que dura cada nota, y la partitura en pentagrama. Las dos valen para «Empezar», «Concierto» y «Escuchar». El pentagrama se dibuja en la propia app a partir del MusicXML: notas, silencios, alteraciones, ligaduras, dobles cuerdas, adornos, trinos, staccato y repeticiones (se ven, pero no se hacen). No salen matices, arcos ni digitaciones. Las partituras importadas antes de la versión 14 no guardaron lo necesario: hay que añadirlas otra vez.
+En «⚙️ Ajustes», con «Qué se ve», se elige entre las cuatro cuerdas, con recuadros que miden lo que dura cada nota, y la partitura en pentagrama. Las dos valen para «Empezar», «Concierto» y «Escuchar». El pentagrama se dibuja en la propia app a partir del MusicXML: notas, silencios, alteraciones, ligaduras, dobles cuerdas, adornos, trinos, staccato y repeticiones (se ven, pero no se hacen). No salen matices, arcos ni números de dedo. Las partituras importadas antes de la versión 14 no guardaron lo necesario: hay que añadirlas otra vez.
 
 Las notas de violín de `www/violin` vienen de [VSCO 2 Community Edition](https://versilian-studios.com/vsco-community/) (Versilian Studios), editadas en [tonejs-instruments](https://github.com/nbrosowsky/tonejs-instruments) (N. P. Brosowsky, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) y aquí recortadas, afinadas e igualadas de volumen.
 
@@ -48,9 +48,17 @@ Los símbolos musicales son de la fuente [Bravura](https://github.com/steinbergm
 
 «✏️ Corregir esta partitura» abre la pieza elegida en un editor. Se toca una nota en el pentagrama y se cambia con los botones: altura, alteración, figura, puntillo, tresillo, silencio, ligadura de unión, notita de adorno, doble cuerda, trino y staccato. En «Compás» se añaden, copian o borran compases, y se cambian la armadura, el compás y las repeticiones; en «Pieza», el nombre y la velocidad. Los compases en los que sobra o falta tiempo salen en rojo. «🔊 Oír» toca desde el compás elegido.
 
-Una partitura importada se corrige sobre sí misma. Las obras y ejemplos que vienen con la app no se tocan: se guarda una copia en «Mis partituras». Si la partitura trae otras partes de fondo, se mueven con los compases, pero el editor no las cambia. Lo que se estaba editando se guarda solo, por si Android cierra la app. No se editan arcos, matices ni digitaciones.
+Una partitura importada se corrige sobre sí misma. Las obras y ejemplos que vienen con la app no se tocan: se guarda una copia en «Mis partituras». Si la partitura trae otras partes de fondo, se mueven con los compases, pero el editor no las cambia. Lo que se estaba editando se guarda solo, por si Android cierra la app. No se editan arcos, matices ni números de dedo.
 
 «📝 Escribir una nueva» empieza con ocho compases vacíos. Con «＋ Detrás» se va escribiendo, y al llenar un compás se pasa al siguiente.
+
+### La posición de la mano
+
+Si la partitura tiene posiciones, al tocar se ve en cuál va cada parte: una tira de color a la izquierda de las cuerdas o una raya encima del pentagrama, y un aviso al cambiar. La cuerda y el dedo salen para esa posición. Es solo una guía: el micro puntúa la nota, no cómo se toca. En «⚙️ Ajustes», «Posición de la mano» lo quita, y entonces los dedos salen como si todo fuera en primera.
+
+Al importar un MusicXML que trae números de dedo (o textos como «3ª pos.»), la posición se deduce de ellos: hasta el siguiente número, la mano se queda donde está. Sin números no se puede saber, porque la misma nota se toca en varias posiciones; solo es seguro que lo más agudo que Si5 pide salir de primera o estirar el cuarto dedo. `fotos_a_musicxml.py` no lee los números y las obras que vienen con la app no los llevan.
+
+En el editor, en «Posición», se toca la primera nota del grupo y la última (pueden estar a mitad de compás) y se elige de 1ª a 7ª. «✨ Proponer en las notas agudas» pone una posición a las que no caben en primera, para revisarla. Lo que no tiene ninguna sale en primera. No hay media posición.
 
 ### Estudiar unos compases
 

@@ -96,17 +96,25 @@
   #hint { font-size: 20px; line-height: 1.25; min-height: 2.5em; } /* dos líneas: que las notas no salten */
 
   /* Carriles */
-  #lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  #lanes { padding-left: var(--hand); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .laneHead { text-align: center; font-weight: 800; padding: 6px 0; border-radius: 10px; font-size: 15px; }
   /* La partitura baja hacia los nombres de las cuerdas; el borde de abajo es «ahora». */
   #road { position: relative; height: 312px; overflow: hidden; margin-bottom: 6px; border-bottom: 3px solid #fff;
-    background: repeating-linear-gradient(90deg, var(--panel2) 0 calc((100% - 18px) / 4), transparent 0 calc((100% + 6px) / 4)); }
+    padding-left: var(--hand);
+    background: repeating-linear-gradient(90deg, var(--panel2) 0 calc((100% - 18px) / 4), transparent 0 calc((100% + 6px) / 4)) content-box content-box; }
   .listening #road { height: max(312px, calc(100vh - 330px)); }
-  .chip { position: absolute; top: 0; border-radius: 10px; width: calc((100% - 18px) / 4); color: #0E1020; font-weight: 800; opacity: .6; }
+  .chip { position: absolute; top: 0; border-radius: 10px; width: calc((100% - var(--hand) - 18px) / 4); color: #0E1020; font-weight: 800; opacity: .6; }
   .chip.now { opacity: 1; box-shadow: inset 0 0 0 3px #fff; }
   .chip .lab { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; gap: 8px; }
   .chip .n { font-weight: 600; }
-  .rest { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: center;
+  /* La posición de la mano: una tira a la izquierda de las cuerdas */
+  #lanesPanel { --hand: 0px; }
+  #lanesPanel.hands { --hand: 40px; }
+  .hand { position: absolute; top: 0; left: 0; width: 34px; border-radius: 8px; color: #fff; font-weight: 800; font-size: 17px; }
+  .hand .lab { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; }
+  #curHand { display: inline-block; margin-top: 4px; padding: 2px 9px; border-radius: 999px; color: #fff; font-size: clamp(14px, 4vw, 16px); font-weight: 700; white-space: nowrap; }
+  #curHand.move { box-shadow: 0 0 0 3px #fff; }
+  .rest { position: absolute; top: 0; left: var(--hand); right: 0; display: flex; align-items: center; justify-content: center;
     background: rgba(14,16,32,.6); border: 1px dashed #4A5180; border-radius: 10px; color: var(--muted); font-size: 14px; }
 
   /* Concierto: la raya blanca es «ahora» y las notas siguen bajando con su resultado. */
@@ -369,6 +377,7 @@
       </div>
       <div>
         <div id="curFinger">–</div>
+        <div id="curHand" class="hidden"></div>
         <div id="curDetected" class="micOnly">&nbsp;</div>
       </div>
       <div id="progressTxt">0 / 0</div>
@@ -418,6 +427,7 @@
     </div>
     <div class="keys" role="tablist">
       <button role="tab" data-tab="note">Nota</button>
+      <button role="tab" data-tab="hand">Posición</button>
       <button role="tab" data-tab="bar">Compás</button>
       <button role="tab" data-tab="piece">Pieza</button>
     </div>
@@ -444,6 +454,13 @@
         <button id="edChord">Doble cuerda</button>
         <button id="edTrill" aria-label="Trino"><i>tr</i></button>
         <button id="edDot" aria-label="Staccato (punto)">• corta</button>
+      </div>
+    </div>
+    <div class="edTab" data-for="hand" style="display: flex; flex-direction: column; gap: 6px">
+      <div class="keys" id="edHands"></div>
+      <div class="keys">
+        <button id="edHandAll">Elegir toda la pieza</button>
+        <button id="edHandGuess">✨ Proponer en las notas agudas</button>
       </div>
     </div>
     <div class="edTab" data-for="bar" style="display: flex; flex-direction: column; gap: 6px">
@@ -612,6 +629,13 @@
         </select>
         <span>Lo que sale mientras tocas o escuchas.</span>
       </label>
+      <label>Posición de la mano
+        <select id="hands">
+          <option value="1">Sí, se ve en qué posición va cada parte</option>
+          <option value="">No, todo en primera</option>
+        </select>
+        <span>Sale en las partituras que la tienen puesta. Se pone en «✏️ Corregir esta partitura», en «Posición». Con «No», los dedos salen como si todo fuera en primera.</span>
+      </label>
     </section>
   </div>
 </dialog>
@@ -677,6 +701,91 @@
       above = fing ? fing.string : n.midi > 83 ? 3 : above;
       return { ...n, fing };
     }).reverse();
+  }
+
+  // ---------- La posición de la mano ----------
+  // En la posición h, el dedo f pisa la nota que está f + h - 1 notas por encima de la cuerda al aire. Entre dos
+  // cuerdas hay 4 notas, así que con la posición ya se sabe la cuerda y el dedo.
+  const OPEN_LINES = [25, 29, 33, 37]; // Sol3, Re4, La4 y Mi5 en el pentagrama
+  const MAX_HAND = 7;
+  const HAND_COLORS = ['', '#5A5F7A', '#0F766E', '#7C3AED', '#B45309', '#BE185D', '#1D4ED8', '#166534'];
+  const handColor = (h) => HAND_COLORS[Math.min(h, MAX_HAND)];
+  const handName = (h) => `${h}ª posición`;
+
+  // Cuerda y dedo de una nota en la posición h, o null si cae demasiado arriba. f = el dedo escrito en la partitura, si lo hay.
+  function handFing({ line, midi }, h, f) {
+    if (f === 0) {
+      const open = STRINGS.findIndex((x) => x.midi === midi);
+      if (open >= 0) return { string: open, finger: 0 };
+    } else if (f) {
+      const string = OPEN_LINES.findIndex((o) => line - o === f + h - 1 || (f === 4 && line - o === h + 4));
+      if (string >= 0) return { string, finger: f };
+    }
+    if (h === 1 && fingering(midi)) return fingering(midi);
+    for (let string = 3; string >= 0; string--) {
+      const finger = line - OPEN_LINES[string] - h + 1;
+      if (finger >= 1 && finger <= 4) return { string, finger };
+      if (string === 3 && finger === 5) return { string, finger: 4 }; // el cuarto dedo, estirado
+      if (string === 3 && finger > 5) return null;
+    }
+    return fingering(midi); // más grave de lo que llega ahí la cuerda Sol: solo se puede en primera
+  }
+  const fitsHand = (line, h) => line - OPEN_LINES[0] >= h && line - OPEN_LINES[3] <= h + 4;
+
+  // La posición de una nota del pentagrama. En una pieza con posiciones, lo que no tiene ninguna va en primera, si llega.
+  const hasHands = (bars) => bars.some((b) => (b.seq || b.it).some((it) => it.h));
+  const handOf = (it) => it.h || (it.p.every((p) => fingering(lineMidi(...p))) ? 1 : undefined);
+
+  // Los compases tal como se van a ver: con la posición en cada nota, o sin ninguna si se ha quitado en los ajustes.
+  function shownHands(bars) {
+    if (!bars || !hasHands(bars)) return bars;
+    const on = !!$('hands').value;
+    return bars.map((b) => ({ ...b, it: b.it.map(({ h, f, ...it }) => (on ? { ...it, h: handOf({ h, p: it.p }), f } : it)) }));
+  }
+  // Pone a cada nota de la pieza su posición, su cuerda y su dedo.
+  function setHands(notes, bars) {
+    bars?.forEach((b) => b.it.forEach(({ i, c, h, f }) => {
+      const n = notes[i];
+      if (c || !h || !n) return;
+      n.hand = h;
+      const fings = n.all.map((x) => handFing(x, h, n.all.length > 1 ? undefined : f));
+      const used = fings.filter(Boolean).map((x) => x.string);
+      if (new Set(used).size < used.length) return; // dos notas en la misma cuerda: se deja como estaba
+      n.all = n.all.map((x, k) => ({ ...x, fing: fings[k] }));
+      n.fing = n.all.find((x) => x.midi === n.midi).fing;
+    }));
+  }
+
+  // De los números de dedo de un MusicXML a la posición de cada nota. Las ediciones solo los ponen donde
+  // cambia algo: hasta el siguiente número, la mano se queda donde está.
+  // it.ff = [[línea, dedo, cuerda o NaN, midi], …]; bar.hh = [[negra, posición], …], de textos como «3ª pos.».
+  function readHands(bars) {
+    const some = bars.some((b) => b.hh || b.it.some((it) => it.ff));
+    let now = 1;
+    bars.forEach((bar) => {
+      const said = bar.hh || [];
+      delete bar.hh;
+      bar.it.forEach((it) => {
+        const marks = it.ff || [];
+        delete it.ff;
+        if (!some) return;
+        while (said.length && said[0][0] <= it.a + 0.01) now = said.shift()[1];
+        const lines = it.p.map(([l]) => l);
+        const spots = marks.filter(([, f]) => f > 0).flatMap(([l, f, string, midi]) => OPEN_LINES.flatMap((o, s) => {
+          if (string >= 1 && string <= 4 && s !== 4 - string) return [];
+          if (now === 1 && f === 4 && midi - STRINGS[s].midi === 8) return [1]; // cuarto dedo estirado en primera
+          const h = l - o - f + 1;
+          return h >= 1 && h <= MAX_HAND ? [h] : [];
+        }));
+        const far = (h) => Math.abs(h - now) + h * 0.6;
+        if (spots.length && !it.c) now = spots.reduce((a, b) => (far(b) < far(a) ? b : a));
+        else if (Math.max(...lines) - OPEN_LINES[3] > now + 4) now = Math.min(MAX_HAND, Math.max(...lines) - OPEN_LINES[3] - 3);
+        else if (now > 1 && lines[0] > OPEN_LINES[0] && lines[0] - OPEN_LINES[0] < now) now = 1;
+        it.h = now;
+        if (marks.length === 1 && it.p.length === 1 && !it.c) it.f = marks[0][1];
+      });
+      if (said.length) now = said.at(-1)[1];
+    });
   }
 
   function buildSong(text) {
@@ -815,7 +924,7 @@
   // repeticiones y notas. Cada nota: a = cuándo empieza, d = cuánto dura (en negras), y = figura,
   // o = puntillos, u = grupo irregular (3 = tresillo), p = [[línea, alteración], …], i = qué nota
   // de la pieza es, c = sigue ligada de la anterior, g = adorno, b = barra, s y e = empieza y acaba
-  // ligadura, m = trino o staccato. En el compás, q = cambios de velocidad: [[negra, negras por minuto], …]. Los silencios no se guardan: son los huecos.
+  // ligadura, m = trino o staccato, h = posición de la mano, f = dedo escrito en el archivo. En el compás, q = cambios de velocidad: [[negra, negras por minuto], …]. Los silencios no se guardan: son los huecos.
   const TYPES = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125, '64th': 0.0625 };
   const drawPitches = (notes) => notes.map((n) => [n.line, n.alter]).sort((a, b) => a[0] - b[0]);
 
@@ -885,8 +994,15 @@
       return { midi, tok: noteText(line, alter), line, alter };
     };
 
+    // «3ª pos.», «III posición», «3rd position», «3. Lage». Un número romano suelto no vale: puede ser la cuerda.
+    const readHandText = (words) => {
+      const m = words.trim().match(/^(\d|VII|VI|IV|V|I{1,3})\s*(?:ª|a|st|nd|rd|th|e)?\.?\s*(?:pos|lage)/i);
+      const h = m && (parseInt(m[1], 10) || ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'].indexOf(m[1].toUpperCase()) + 1);
+      return h >= 1 && h <= MAX_HAND ? h : null;
+    };
+
     const readMeasure = (measure) => {
-      const events = [], tempos = [];
+      const events = [], tempos = [], hands = [];
       let pos = 0, length = 0;
       [...measure.children].forEach((el) => {
         const dur = parseFloat(text(el, 'duration')) || 0;
@@ -895,6 +1011,8 @@
         else if (el.tagName === 'direction' || el.tagName === 'sound') {
           const bpm = readTempo(el);
           if (bpm > 0) tempos.push({ pos, bpm });
+          const hand = [...el.querySelectorAll('words')].map((w) => readHandText(w.textContent)).find(Boolean);
+          if (hand) hands.push({ pos, hand, staff: text(el, 'staff') });
         } else if (el.tagName === 'note') {
           const chord = child(el, 'chord'), pitch = child(el, 'pitch');
           const marks = child(el, 'notations'), slurs = [...(marks?.children || [])].filter((c) => c.tagName === 'slur').map((c) => c.getAttribute('type'));
@@ -909,13 +1027,15 @@
             beam: [...el.children].find((c) => c.tagName === 'beam' && c.getAttribute('number') === '1')?.textContent.trim(),
             slurIn: slurs.filter((t) => t === 'start').length, slurOut: slurs.filter((t) => t === 'stop').length,
             mark: marks?.querySelector('trill-mark') ? 't' : marks?.querySelector('staccato') ? 's' : '',
+            finger: parseInt(marks?.querySelector('technical > fingering')?.textContent, 10),
+            string: parseInt(marks?.querySelector('technical > string')?.textContent, 10),
             ...(pitch && readPitch(pitch)),
           });
           if (!chord) pos += dur;
         }
         length = Math.max(length, pos);
       });
-      return { events, tempos, length };
+      return { events, tempos, hands, length };
     };
 
     const read = [...doc.documentElement.children].filter((p) => p.tagName === 'part').map((part) => {
@@ -947,7 +1067,7 @@
     }).map(({ name, measures, staff, first }) => {
       const out = [], cues = [], sounds = [], cueSounds = [], tempos = [], bars = [];
       let last = [];
-      measures.forEach(({ measure, divisions: written, events: all, tempos: marks, length }, m) => {
+      measures.forEach(({ measure, divisions: written, events: all, tempos: marks, hands, length }, m) => {
         const barStart = barStarts[m], barLen = barStarts[m + 1] - barStart; // en negras
         const divisions = Math.max(written, barLen ? length / barLen : 0); // más si hay que apretarlo
         const beat = (pos) => barStart + pos / divisions;
@@ -996,10 +1116,16 @@
         if (time[0] && time[1]) bar.t = time;
         const repeats = [...measure.querySelectorAll('barline > repeat')].map((x) => x.getAttribute('direction')[0]).join('');
         if (repeats) bar.r = repeats;
+        const said = hands.filter((x) => (x.staff || '1') === staff).map((x) => [x.pos / divisions, x.hand]);
+        if (said.length) bar.hh = said;
+        const fingers = (notes) => {
+          const ff = notes.filter((n) => n.finger >= 0 && n.finger <= 4).map((n) => [n.line, n.finger, n.string, n.midi]);
+          return ff.length ? { ff } : {};
+        };
         bars.push(bar);
         const addOrnaments = (at, before) => ornaments.filter((o) => o.at === at && o.before === before)
           .forEach((o) => {
-            bar.it.push({ g: 1, a: at / divisions, i: out.length, p: drawPitches(o.notes) });
+            bar.it.push({ g: 1, a: at / divisions, i: out.length, p: drawPitches(o.notes), ...fingers(o.notes) });
             out.push(`(${o.notes.map((n) => n.tok).join('+')})`);
           });
 
@@ -1009,7 +1135,7 @@
           addOrnaments(start, false);
           addOrnaments(start, true);
           const held = out.length > 0 && notes.every((n) => n.tied && last.includes(n.midi));
-          bar.it.push(drawItem(notes, divisions, all[k + 1], held ? { i: out.length - 1, c: 1 } : { i: out.length }));
+          bar.it.push(drawItem(notes, divisions, all[k + 1], { ...(held ? { i: out.length - 1, c: 1 } : { i: out.length }), ...fingers(notes) }));
           if (held) return;
           out.push(notes.map((n) => n.tok).join('+'));
           last = notes.map((n) => n.midi);
@@ -1017,6 +1143,7 @@
         const starts = new Set(mine.map((e) => e.start));
         ornaments.filter((o) => !o.before && !starts.has(o.at)).forEach((o) => addOrnaments(o.at, false));
       });
+      readHands(bars);
       sounds.sort((a, b) => a.at - b.at);
       // Un pentagrama grave de más es la mano izquierda del piano: suena de fondo, pero no se ofrece para tocar.
       const low = sounds.filter((x) => x.midi < STRINGS[0].midi).length > sounds.length / 2;
@@ -1225,7 +1352,7 @@
   $('freePieces').hidden = !FREE.length;
   // La importada o la obra elegida, o undefined si es un ejemplo o «Mis notas».
   const pickedPiece = (pick = $('song').value) => pieces.find((p) => 'p:' + p.id === pick) || FREE.find((p) => 'l:' + p.id === pick);
-  ['song', 'tol', 'keep', 'ref', 'drone', 'ear', 'pizz', 'view'].forEach((k) => { const v = store.get(k, null); if (v !== null) $(k).value = v; });
+  ['song', 'tol', 'keep', 'ref', 'drone', 'ear', 'pizz', 'view', 'hands'].forEach((k) => { const v = store.get(k, null); if (v !== null) $(k).value = v; });
   $('customNotes').value = store.get('custom', $('customNotes').value);
   $('speakerMusic').checked = store.get('speaker', '0') === '1';
   if ($('song').selectedIndex < 0) $('song').value = 'estrellita';
@@ -1510,7 +1637,7 @@
   $('toBar').addEventListener('change', () => { const v = +$('toBar').value; setRange(Math.min(v, +$('fromBar').value), v); });
   $('wholeBtn').addEventListener('click', () => setRange(0, $('toBar').options.length - 1));
   $('song').addEventListener('change', () => selectSong($('song').value));
-  ['tol', 'keep', 'ref', 'drone', 'ear', 'pizz', 'metro', 'view'].forEach((k) => $(k).addEventListener('change', () => store.set(k, $(k).value)));
+  ['tol', 'keep', 'ref', 'drone', 'ear', 'pizz', 'metro', 'view', 'hands'].forEach((k) => $(k).addEventListener('change', () => store.set(k, $(k).value)));
   $('view').addEventListener('change', () => toggleCustom());
   $('customNotes').addEventListener('input', () => { store.set('custom', $('customNotes').value); renderRange(); });
   $('speakerMusic').addEventListener('change', () => store.set('speaker', $('speakerMusic').checked ? '1' : '0'));
@@ -1964,7 +2091,8 @@
   function pickedPart(withBeats) {
     const notes = pickedNotes();
     if (!notes) return null;
-    const play = pickedPlay(notes), bars = pickedBars(notes), range = bars && pickedRange(bars);
+    const play = pickedPlay(notes), bars = shownHands(pickedBars(notes)), range = bars && pickedRange(bars);
+    setHands(notes, bars);
     const withPulse = (part, from, to, first) => (withBeats && bars ? { ...part, ...findPulse({ notes, play, bars }, part, from, to, first) } : part);
     if (!range) return withPulse({ notes, play, bars, loop: false, back: pickedBack(play, () => true) }, 0, Infinity, 0);
     const [from, to] = range;
@@ -2446,7 +2574,7 @@
     pluckString();
   }
 
-  const noteKey = (n) => n.name + (n.fing ? ' · ' + (n.fing.finger === 0 ? 'al aire ' + STRINGS[n.fing.string].name : 'dedo ' + n.fing.finger + ' en ' + STRINGS[n.fing.string].name) : '');
+  const noteKey = (n) => n.name + (n.fing ? ' · ' + (n.fing.finger === 0 ? 'al aire ' + STRINGS[n.fing.string].name : 'dedo ' + n.fing.finger + ' en ' + STRINGS[n.fing.string].name + (n.hand > 1 ? ` (${n.hand}ª pos.)` : '')) : '');
 
   function finish() {
     stopMic();
@@ -2500,6 +2628,12 @@
     $('curNote').classList.toggle('ornament', n.ornament);
     $('curNote').style.color = n.fing ? STRINGS[n.fing.string].color : n.midi > 83 ? 'var(--mi)' : 'var(--ink)';
     $('curFinger').textContent = fingerText(n) + (n.ornament ? ' · notita rápida' : '');
+    const move = n.hand && idx > 0 && song[idx - 1].hand && song[idx - 1].hand !== n.hand;
+    $('curHand').classList.toggle('hidden', !song.some((x) => x.hand));
+    $('curHand').style.visibility = n.hand ? '' : 'hidden';
+    $('curHand').style.background = n.hand ? handColor(n.hand) : '';
+    $('curHand').classList.toggle('move', !!move);
+    $('curHand').textContent = n.hand ? (move ? `✋ ¡A ${handName(n.hand)}!` : `✋ ${handName(n.hand)}`) : '–';
     $('progressTxt').textContent = `${idx + 1} / ${song.length}`
       + (n.bar !== undefined ? `\nCompás ${songBars[n.bar].n ?? n.bar + 1}` : '')
       + (looping && !listening && !concert ? `\nVuelta ${round}` : '');
@@ -2568,6 +2702,19 @@
       items.push(lastIn[lane] = { ...e, lane });
     });
 
+    // La posición de la mano: un tramo por cada cambio, hasta donde empieza el siguiente.
+    const hands = [];
+    notes.forEach((n, i) => {
+      const last = hands[hands.length - 1];
+      if (last && last.hand === n.hand) { last.end = ends[i]; return; }
+      if (last) last.end = Math.min(last.end, starts[i]);
+      hands.push({ hand: n.hand, at: starts[i], end: ends[i] });
+    });
+    hands.forEach((x, k) => { if (hands[k + 1]) x.end = hands[k + 1].at; });
+    items.push(...hands.filter((x) => x.hand));
+    items.sort((x, y) => x.at - y.at);
+    $('lanesPanel').classList.toggle('hands', hands.some((x) => x.hand));
+
     // La escala se elige para que quepan los números en las notas cortas de la pieza.
     const durs = play.map((x) => x[1]).sort((x, y) => x - y);
     const scale = Math.max(0.07, Math.min(0.2, 28 / durs[Math.floor(durs.length / 10)]));
@@ -2584,10 +2731,21 @@
     if (it.rest) {
       el.className = 'rest';
       if (h >= 20) el.textContent = 'silencio';
+    } else if (it.hand) {
+      el.className = 'hand';
+      el.style.background = handColor(it.hand);
+      const lab = document.createElement('div'), labH = Math.min(h, 30);
+      lab.className = 'lab';
+      lab.style.height = lab.style.lineHeight = labH + 'px';
+      if (h < 20) lab.style.fontSize = h * 0.8 + 'px';
+      lab.textContent = `${it.hand}ª`;
+      el.appendChild(lab);
+      it.lab = lab; it.slack = h - labH;
+      it.el = el;
     } else {
       el.className = 'chip';
       el.style.background = STRINGS[it.lane].color;
-      el.style.left = `calc((100% + 6px) / 4 * ${it.lane})`;
+      el.style.left = `calc(var(--hand) + (100% - var(--hand) + 6px) / 4 * ${it.lane})`;
       if (h < 24) el.style.borderRadius = '5px';
       const lab = document.createElement('div'), f = document.createElement('span'), n = document.createElement('span');
       lab.className = 'lab'; f.className = 'f'; n.className = 'n';
@@ -2609,7 +2767,7 @@
 
   // En el concierto, cada recuadro lleva el resultado de su nota.
   function markItem(it) {
-    const res = concert && song[it.i]?.result;
+    const res = concert && !it.hand && song[it.i]?.result;
     if (!res || !it.el) return;
     it.el.classList.remove('hit');
     it.el.classList.add('judged', res);
@@ -2787,7 +2945,7 @@
     const paths = [];
     let path = null;
     const spots = [], boxes = [], hits = []; // boxes: dónde está cada compás; hits: en el editor, cada nota y silencio
-    let y = 8, html = '', carry = { ties: [], slurs: [] };
+    let y = 8, html = '', carry = { hands: hasHands(bars), ties: [], slurs: [] };
     lines.forEach((l, k) => {
       const free = room - l.width;
       const loose = l.cells.reduce((t, c) => t + c.loose, 0);
@@ -2891,12 +3049,31 @@
     const width = x + (isLast ? 6 : 0);
     all.forEach((it) => { art += it.rest ? drawRest(it) : drawNote(it, reach); });
     art += drawCurves(all, carry, from, width, reach, nextLine?.cells[0].items.find((it) => it.p && !it.g)) + bars.join('');
+    if (carry.hands) art += drawHands(all, width, reach, top - 6);
     const staff = [0, 10, 20, 30, 40].map((h) => line(0, h, width, h, 0.9)).join('');
     return { html: `<g stroke="currentColor" opacity=".6">${staff}</g>${art}`, top: top - 4, bottom: bottom + 4, spots, width, items: all };
   }
 
   const highest = (it) => lineY(it.p[it.p.length - 1][0]), lowest = (it) => lineY(it.p[0][0]);
   function around(it) { return { top: Math.min(-14, highest(it) - 12), bottom: Math.max(54, lowest(it) + 12) }; } // el recuadro amarillo
+
+  // La posición de la mano: una raya con su nombre por encima de cada tramo, a la misma altura en todo el renglón.
+  function drawHands(all, right, reach, y) {
+    const parts = [];
+    all.filter((it) => it.p).forEach((it) => {
+      const h = handOf(it), last = parts[parts.length - 1];
+      if (last && last.h === h) last.to = it.x + 12; else parts.push({ h, from: it.x - 1, to: it.x + 12 });
+    });
+    reach(y - 14);
+    return parts.map(({ h, from, to }, k) => {
+      if (!h) return '';
+      const room = (parts[k + 1]?.from ?? right) - from, name = room > 66 ? handName(h) : `${h}ª`;
+      const w = name.length * 5.9 + 8;
+      return `<g fill="${handColor(h)}" stroke="none"><rect x="${from.toFixed(1)}" y="${y - 13}" width="${w.toFixed(1)}" height="14" rx="4"/>`
+        + `<rect x="${from.toFixed(1)}" y="${y - 1}" width="${Math.max(to - from, 0).toFixed(1)}" height="2"/>`
+        + `<text x="${(from + w / 2).toFixed(1)}" y="${y - 2.5}" font-size="10.5" font-weight="700" text-anchor="middle" font-family="system-ui, sans-serif" fill="#fff">${name}</text></g>`;
+    }).join('');
+  }
 
   // Plicas juntas hacia el mismo lado y barras de unión.
   function drawBeams(cell, reach) {
@@ -3086,7 +3263,7 @@
     const notes = pickedNotes();
     if (!notes) return;
     stopListening();
-    picking = { bars: pickedBars(notes), from: null };
+    picking = { bars: shownHands(pickedBars(notes)), from: null };
     song = []; idx = 0;
     $('setup').classList.add('hidden');
     ['picker', 'lanesPanel'].forEach((id) => $(id).classList.remove('hidden'));
@@ -3421,7 +3598,66 @@
   const inForce = (b, what, none) => editing.bars.slice(0, b + 1).findLast((x) => x[what] !== undefined)?.[what] ?? none;
 
   function say(text, bad) { editing.msg = text; editing.msgBad = bad; showEditor(); }
-  function editTab(tab) { editing.tab = tab; showEditor(); }
+  function editTab(tab) {
+    editing.tab = tab;
+    editing.mark = null;
+    if (tab === 'hand') editing.msg = HAND_HELP;
+    showEditor();
+  }
+
+  // El grupo de notas al que se le pone la posición: de mark (la primera que se tocó) a sel.
+  const HAND_HELP = 'Toca la primera nota del grupo y luego la última. Después, elige la posición.';
+  const before = ([b, k], [c, j]) => b < c || (b === c && k <= j);
+  function handGroup() {
+    const { sel, mark } = editing, from = mark && itemAt(mark) ? mark : sel;
+    const [a, z] = before(from, sel) ? [from, sel] : [sel, from];
+    return editing.bars.flatMap((bar, b) => bar.seq.filter((it, k) => it.p && before(a, [b, k]) && before([b, k], z)));
+  }
+  // En «Posición», el primer toque empieza el grupo y el segundo lo acaba.
+  function tapHand(pos) {
+    const starts = !editing.mark || editing.closed;
+    if (starts) editing.mark = pos;
+    editing.closed = !starts;
+    editing.sel = pos;
+    const n = handGroup().length;
+    say(starts ? 'Aquí empieza. Ahora toca la última nota del grupo (o elige ya la posición, si es solo esta).'
+      : `${n === 1 ? 'Una nota elegida' : `${n} notas elegidas`}. ¿En qué posición van?`);
+  }
+  function setHand(h) {
+    const group = handGroup();
+    if (!group.length) { say('Ahí no hay ninguna nota: toca la primera y la última del grupo.', true); return; }
+    change(() => {
+      group.forEach((it) => { it.h = h; delete it.f; });
+      const out = group.filter((it) => !it.p.every(([l, a]) => (h === 1 && fingering(lineMidi(l, a))) || fitsHand(l, h))).length;
+      editing.msg = `${handName(h)} puesta en ${group.length === 1 ? 'una nota' : `${group.length} notas`}.`
+        + (out ? ` Ojo: ${out === 1 ? 'hay una que no llega' : `hay ${out} que no llegan`} en esa posición.` : ' Toca otra nota para elegir otro grupo.');
+      editing.msgBad = out > 0;
+    });
+    editing.closed = true;
+  }
+  // Donde no hay números de dedo solo se sabe que lo más agudo que Si5 no cabe en primera. Se propone la posición
+  // más baja en la que cabe (de la tercera para arriba), también para las notas de alrededor que siguen en la cuerda Mi.
+  function guessHands() {
+    let count = 0;
+    change(() => {
+      const all = editing.bars.flatMap((b) => b.seq), high = (it) => it?.p && !it.h && lineMidi(...it.p.at(-1)) > 83;
+      for (let i = 0; i < all.length; i++) {
+        if (!high(all[i])) continue;
+        const near = (it) => it?.p && !it.h && it.p[0][0] >= OPEN_LINES[3] + 3;
+        let a = i, z = i;
+        while (near(all[a - 1])) a--;
+        while (near(all[z + 1])) z++;
+        const group = all.slice(a, z + 1), top = Math.max(...group.map((it) => it.p.at(-1)[0]));
+        const h = Math.min(MAX_HAND, Math.max(3, top - OPEN_LINES[3] - 3));
+        group.forEach((it) => { it.h = h; });
+        count += group.length;
+        i = z;
+      }
+      editing.msg = count ? `He puesto la posición a ${count} notas agudas. Es una propuesta: compárala con la partitura de papel.`
+        : 'No hay notas agudas sin posición. Lo demás cabe en primera: si se toca en otra, elígelo tú.';
+      return count > 0;
+    });
+  }
 
   function drawEditor(keepScroll) {
     drawScore(editing.bars);
@@ -3434,9 +3670,13 @@
     const box = score.boxes.find((x) => x.first === b), row = score.lines[hit.line];
     let marks = score.boxes.filter((x) => bad.includes(bars[x.first]))
       .map((x) => `<rect class="badBar" rx="6" x="${x.x}" y="${x.y}" width="${x.end - x.x}" height="${x.height}"/>`).join('');
-    if (tab === 'bar') marks += `<rect class="picked" rx="6" x="${box.x}" y="${box.y}" width="${box.end - box.x}" height="${box.height}"/>`;
+    if (tab === 'hand') {
+      const group = handGroup();
+      marks += score.hits.filter((h) => group.includes(bars[h.it.pos[0]].seq[h.it.pos[1]]))
+        .map((h) => `<rect class="selNote" x="${h.x - 12 * h.scale}" y="${score.lines[h.line].y}" width="${24 * h.scale}" height="${score.lines[h.line].height}"/>`).join('');
+    } else if (tab === 'bar') marks += `<rect class="picked" rx="6" x="${box.x}" y="${box.y}" width="${box.end - box.x}" height="${box.height}"/>`;
     else marks += `<rect class="selNote" rx="6" x="${hit.x - 12 * hit.scale}" y="${row.y}" width="${24 * hit.scale}" height="${row.height}"/>`;
-    if (tab !== 'bar' && it.p?.length > 1) marks += `<circle class="selHead" cx="${hit.x}" cy="${hit.y(it.p[sel[2]][0])}" r="${9 * hit.scale}"/>`;
+    if (tab === 'note' && it.p?.length > 1) marks += `<circle class="selHead" cx="${hit.x}" cy="${hit.y(it.p[sel[2]][0])}" r="${9 * hit.scale}"/>`;
     $('scorePicked').innerHTML = marks;
     if (!keepScroll) {
       const view = $('score');
@@ -3476,6 +3716,8 @@
     $('edKey').value = inForce(b, 'k', 0);
     if (document.activeElement !== $('edName')) $('edName').value = editing.name;
     if (document.activeElement !== $('edBpm')) $('edBpm').value = Math.round(bars.find((x) => x.q)?.q[0][1] || LISTEN_BPM);
+    const hands = new Set(tab === 'hand' ? handGroup().map((x) => x.h || (hasHands(bars) ? handOf(x) : 0)) : []);
+    document.querySelectorAll('#editor [data-hand]').forEach((el) => el.classList.toggle('on', hands.size === 1 && hands.has(+el.dataset.hand)));
     can('edUndo', editing.undo.length); can('edRedo', editing.redo.length);
     $('edPlay').textContent = preview ? '⏹ Parar' : '🔊 Oír';
   }
@@ -3501,6 +3743,7 @@
     // En un acorde, la nota más cercana al dedo.
     const far = (hit.it.p || []).map(([l]) => Math.abs(hit.y(l) - y));
     stopPreview();
+    if (editing.tab === 'hand') { tapHand([...hit.it.pos, 0]); hear(); return; }
     select([...hit.it.pos, Math.max(0, far.indexOf(Math.min(...far)))]);
     hear();
   }
@@ -3577,6 +3820,7 @@
     const done = change(() => {
       tiedWith(editing.sel).forEach((x) => {
         const j = x.p.findIndex(([m, a]) => m === old[0] && a === old[1]);
+        delete x.f; // el dedo escrito era para la otra nota
         if (j >= 0) { x.p[j] = [l, alter]; x.p.sort((m, n) => m[0] - n[0]); }
       });
       editing.sel[2] = it.p.findIndex(([m]) => m === l);
@@ -3648,7 +3892,7 @@
       const [b, k] = editing.sel, it = itemAt(editing.sel), bar = editing.bars[b];
       const from = it.p ? it : editing.bars.flatMap((x, i) => x.seq.filter((y, j) => y.p && !y.g && (i < b || (i === b && j < k)))).at(-1);
       const { y, o, u, d } = it.g ? { y: 1, d: 1 } : it;
-      const note = { p: structuredClone(from?.p || [[33, alterHere([b, k], 33)]]), y, d, ...(o && { o }), ...(u && { u }) };
+      const note = { p: structuredClone(from?.p || [[33, alterHere([b, k], 33)]]), y, d, ...(o && { o }), ...(u && { u }), ...(from?.h && { h: from.h }) };
       // Con el compás ya lleno, se sigue escribiendo en el siguiente si está vacío, o en uno nuevo.
       const next = editing.bars[b + 1];
       if (after && k === bar.seq.length - 1 && barLength(bar.seq) > bar.len - 0.04 && (!next || next.seq.every((x) => x.rest))) {
@@ -3675,7 +3919,7 @@
       const [b, k] = editing.sel, it = itemAt(editing.sel), bar = editing.bars[b];
       if (it.p) {
         handSlurs(editing.sel);
-        ['p', 'm', 'c'].forEach((x) => { delete it[x]; });
+        ['p', 'm', 'c', 'h', 'f'].forEach((x) => { delete it[x]; });
         it.rest = true;
         editing.sel[2] = 0;
         // Sin nota no hay notitas de adorno.
@@ -3688,6 +3932,7 @@
         const last = editing.bars.slice(0, b + 1).flatMap((x, i) => (i < b ? x.seq : x.seq.slice(0, k))).findLast((x) => x.p);
         delete it.rest;
         it.p = structuredClone(last?.p || [[33, alterHere(editing.sel, 33)]]);
+        if (last?.h) it.h = last.h;
         // En un compás vacío se empieza por una negra, no por una nota que lo llene entero.
         if (blank && !k && it.d > 1) { Object.assign(it, { y: 1, d: 1 }); delete it.o; delete it.u; bar.seq.splice(k + 1, Infinity, ...restsBetween(1, bar.len)); }
       }
@@ -3727,7 +3972,7 @@
     const done = change(() => {
       const [b, k, n] = editing.sel, it = itemAt(editing.sel), l = it.p[n][0] + 1;
       if (it.c) { editing.msg = 'Esta nota está unida a la anterior: el adorno va antes de la primera.'; editing.msgBad = true; return false; }
-      editing.bars[b].seq.splice(k, 0, { g: 1, p: [[l, alterHere(editing.sel, l)]] });
+      editing.bars[b].seq.splice(k, 0, { g: 1, p: [[l, alterHere(editing.sel, l)]], ...(it.h && { h: it.h }) });
       editing.sel = [b, k, 0];
       editing.msg = 'Es la nota de arriba. Cámbiala con «Sube» y «Baja».';
     });
@@ -3740,7 +3985,7 @@
       if (it.p.length > 3) { editing.msg = 'Solo hay cuatro cuerdas.'; editing.msgBad = true; return false; }
       const l = it.p[it.p.length - 1][0] + 2, alter = alterHere(editing.sel, l);
       if (lineMidi(l, alter) > HIGHEST_MIDI) { editing.msg = 'Esa nota es demasiado aguda.'; editing.msgBad = true; return false; }
-      tiedWith(editing.sel).forEach((x) => x.p.push([l, alter]));
+      tiedWith(editing.sel).forEach((x) => { x.p.push([l, alter]); delete x.f; });
       editing.sel[2] = it.p.length - 1;
       editing.msg = 'Cambia la nota nueva con «Sube» y «Baja». Para elegir la otra, tócala.';
     });
@@ -3826,6 +4071,7 @@
   async function startPreview() {
     if (preview) { stopPreview(); return; }
     const { bars, sel: [first] } = editing, me = preview = {};
+    editing.mark = null;
     showEditor(true);
     try { await loadViolin(); } catch { if (preview === me) { preview = null; say('No se ha podido cargar el sonido del violín.', true); } return; }
     if (preview !== me || !editing) return;
@@ -3885,6 +4131,16 @@
   onTap('edBarBefore', () => change(() => addBar(editing.sel[0])));
   onTap('edBarAfter', () => change(() => addBar(editing.sel[0] + 1)));
   onTap('edBarCopy', () => change(() => { const [b] = editing.sel; addBar(b + 1, structuredClone(editing.bars[b].seq)); }));
+  $('edHands').innerHTML = Array.from({ length: MAX_HAND }, (_, k) => `<button data-hand="${k + 1}" aria-label="${handName(k + 1)}">${k + 1}ª</button>`).join('');
+  document.querySelectorAll('#editor [data-hand]').forEach((el) => el.addEventListener('click', () => setHand(+el.dataset.hand)));
+  onTap('edHandGuess', guessHands);
+  onTap('edHandAll', () => {
+    stopPreview();
+    const { bars } = editing;
+    Object.assign(editing, { mark: [0, 0, 0], sel: [bars.length - 1, bars.at(-1).seq.length - 1, 0], closed: true });
+    editing.msg = 'Toda la pieza elegida. ¿En qué posición va?'; editing.msgBad = false;
+    showEditor(true);
+  });
   onTap('edBarDel', removeBar);
   onTap('edRepF', () => toggleRepeat('f')); onTap('edRepB', () => toggleRepeat('b'));
   onTap('edBarLen', () => change(() => { const bar = editing.bars[editing.sel[0]]; bar.len = barLength(bar.seq); }));
@@ -4278,7 +4534,7 @@
       }
     });
     setLive(state);
-    road.items.forEach((it) => { if (it.el && it.lab && !song[it.i].result) it.el.classList.toggle('hit', hits.has(song[it.i])); });
+    road.items.forEach((it) => { if (it.el && it.lab && !it.hand && !song[it.i].result) it.el.classList.toggle('hit', hits.has(song[it.i])); });
   }
 
   function judge(i) {
