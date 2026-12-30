@@ -113,6 +113,7 @@
   .hand { position: absolute; top: 0; left: 0; width: 34px; border-radius: 8px; color: #fff; font-weight: 800; font-size: 17px; }
   .hand .lab { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; }
   #curHand { display: inline-block; margin-top: 4px; padding: 2px 9px; border-radius: 999px; color: #fff; font-size: clamp(14px, 4vw, 16px); font-weight: 700; white-space: nowrap; }
+  @media (max-width: 480px) { #curHand { font-size: 13px; padding: 2px 7px; } .playing #curNote { min-width: 1.85em; } #current { gap: 12px; } }
   #curHand.move { box-shadow: 0 0 0 3px #fff; }
   .rest { position: absolute; top: 0; left: var(--hand); right: 0; display: flex; align-items: center; justify-content: center;
     background: rgba(14,16,32,.6); border: 1px dashed #4A5180; border-radius: 10px; color: var(--muted); font-size: 14px; }
@@ -2633,7 +2634,7 @@
     $('curHand').style.visibility = n.hand ? '' : 'hidden';
     $('curHand').style.background = n.hand ? handColor(n.hand) : '';
     $('curHand').classList.toggle('move', !!move);
-    $('curHand').textContent = n.hand ? (move ? `✋ ¡A ${handName(n.hand)}!` : `✋ ${handName(n.hand)}`) : '–';
+    $('curHand').textContent = n.hand ? (move ? `¡A ${handName(n.hand)}!` : `${handName(n.hand)}`) : '–';
     $('progressTxt').textContent = `${idx + 1} / ${song.length}`
       + (n.bar !== undefined ? `\nCompás ${songBars[n.bar].n ?? n.bar + 1}` : '')
       + (looping && !listening && !concert ? `\nVuelta ${round}` : '');
