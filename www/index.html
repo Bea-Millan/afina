@@ -396,6 +396,7 @@
         <input type="number" id="bpm" inputmode="numeric" aria-labelledby="bpmUnit">
         <button id="bpmUp" aria-label="Más deprisa">＋</button>
       </div>
+      <button class="primary" id="pauseBtn">⏸ Pausa</button>
       <button id="stopBtn">Parar</button>
       <label class="conOnly" id="metroBox">Metrónomo <select id="metro"></select></label>
       <button class="conOnly" id="conRestart" aria-label="Empezar otra vez desde el principio">↺</button>
@@ -1633,6 +1634,7 @@
   }
 
   function stopMic() {
+    clearPause();
     cancelAnimationFrame(rafId);
     stream?.getTracks().forEach((t) => t.stop());
     stream = null;
@@ -2087,6 +2089,7 @@
     showGame(true);
     buildRoad(notes, play, part.bars);
     renderNote();
+    me.follow = follow;
     follow();
     scrollTo(0, 0);
 
@@ -2104,6 +2107,7 @@
     if (!listening) return;
     const { out, timer, raf, lock } = listening;
     listening = null;
+    if (paused) { out.disconnect(); ctx.resume(); clearPause(); } // el reloj del audio estaba parado
     clearInterval(timer);
     cancelAnimationFrame(raf);
     closeStage(out);
@@ -3049,7 +3053,7 @@
     if (!stream || listening || concert) return; // con reloj no se salta
     const { first } = boxAt(e);
     const i = song.findIndex((n) => n.bar >= first);
-    if (i >= 0) goTo(i);
+    if (i >= 0) orResume(() => goTo(i))();
   }
   // Si la partitura aún se está deslizando, Android gasta el toque en pararla y no manda el click. Cuando ya iba
   // muy despacio, quien toca cree que está quieta: se toma como un toque normal.
@@ -4059,7 +4063,8 @@
       .map((b) => ({ ...b, at: b.at / speed, len: b.len / speed }));
     const count = beats.filter((b) => b.at < -5).map((b) => b.at);
     concert = {
-      t0: performance.now() + CLICK_AHEAD_MS + 100 - count[0], count, counted: 0, first: 0, end: last + LATE_MS + MIC_LAG_MS + 200,
+      // go: dónde acaba la cuenta de entrada. Tras una pausa es el sitio donde se paró.
+      t0: performance.now() + CLICK_AHEAD_MS + 100 - count[0], count, go: 0, lead: Math.min(COUNT_IN, count.length), counted: 0, first: 0, end: last + LATE_MS + MIC_LAG_MS + 200,
       speed, beats, last, clicks: makeClicks(beats, metroLevel(), last), clicked: -Infinity, clickOut: ctx.createGain(),
       // El segundo del reloj del audio que se oye en el 0 de performance.now(). Se mira una sola vez: ctx.currentTime avanza a saltitos.
       zero: ctx.currentTime - performance.now() / 1000 - (ctx.outputLatency || 0),
@@ -4071,7 +4076,7 @@
       audio.preservesPitch = true;
       audio.playbackRate = speed;
       audio.currentTime = Math.max(0, rec.from);
-      concert.rec = { audio, speed, from: Math.max(0, rec.from), at: (Math.max(0, -rec.from) * 1000) / speed, asked: 0 };
+      concert.rec = { audio, speed, start: Math.max(0, rec.from), from: Math.max(0, rec.from), at: (Math.max(0, -rec.from) * 1000) / speed, asked: 0 };
     } else if (part.back) {
       concert.others = part.back.others;
       playOthers();
@@ -4110,10 +4115,11 @@
     if (!concert) return;
     const speed = concertSpeed(concert.rec), f = concert.speed / speed;
     if (Math.abs(f - 1) < 1e-6) return;
-    const now = performance.now(), ms = now - concert.t0;
+    const now = paused?.at ?? performance.now(), ms = now - concert.t0;
     concert.speed = speed;
     concert.t0 = now - ms * f;
     concert.count = concert.count.map((at) => at * f);
+    concert.go *= f;
     concert.beats = concert.beats.map((b) => ({ ...b, at: b.at * f, len: b.len * f }));
     concert.last *= f;
     concert.end = concert.last + LATE_MS + MIC_LAG_MS + 200;
@@ -4127,15 +4133,21 @@
       Object.assign(concert.rec, { speed, at: concert.rec.at * f });
       concert.rec.audio.playbackRate = speed;
     }
-    if (concert.others) playOthers();
+    if (concert.others && !paused) playOthers();
     changeMetro();
   }
 
   // Los golpes que faltan, con lo elegido ahora en «Metrónomo». Los ya programados no se repiten.
   function changeMetro() {
-    if (!concert) return;
-    const after = Math.max(concert.clicked + 40, performance.now() - concert.t0);
-    concert.clicks = makeClicks(concert.beats, metroLevel(), concert.last).filter((c) => c.at > after);
+    if (!concert || paused) return; // en pausa, al seguir
+    setClicks(Math.max(concert.clicked + 40, performance.now() - concert.t0));
+  }
+  function setClicks(after) {
+    const { beats, last, count } = concert, level = metroLevel();
+    const clicks = makeClicks(beats, level, last);
+    // La cuenta para seguir tras una pausa suena aunque no haya metrónomo.
+    if (!level) clicks.push(...count.filter((at) => at >= -5).map((at) => ({ at, kind: 'beat' })));
+    concert.clicks = clicks.filter((c) => c.at > after);
   }
 
   // Entre qué momentos se escucha cada nota. Si la de al lado es la misma, no se pisan.
@@ -4214,7 +4226,7 @@
     if (concert.rec) followRecording(now);
     playClicks(now);
     const ms = now - concert.t0;
-    if (ms < 0) {
+    if (ms < concert.go) {
       const left = ms < concert.count[0] ? 0 : concert.count.filter((at) => at > ms).length + 1;
       if (left !== concert.counted) {
         concert.counted = left;
@@ -4283,6 +4295,7 @@
 
   // again: se vuelve a empezar, sin salir de la pantalla ni apagar el micro.
   function closeConcert(again) {
+    clearPause();
     if (again) { cancelAnimationFrame(rafId); wakeLock?.release().catch(() => {}); wakeLock = null; } else stopMic();
     concert.clickOut.disconnect();
     if (concert.rec) { concert.rec.audio.pause(); URL.revokeObjectURL(concert.rec.audio.src); }
@@ -4351,8 +4364,111 @@
     scrollTo(0, 0);
   }
 
-  // Con la pantalla apagada o en otra app no se oye nada: se acaba el concierto.
-  document.addEventListener('visibilitychange', () => { if (document.hidden && concert) finishConcert(); });
+  // ---------- Pausa: se sigue por donde iba ----------
+  let paused = null; // { at: cuándo, acc: si sonaba el acompañamiento aparte }
+
+  function pause() {
+    if (paused || !(listening || concert || stream) || $('game').classList.contains('hidden')) return;
+    paused = { at: performance.now(), acc: !acc.paused };
+    $('pauseBtn').textContent = '▶ Seguir';
+    if (listening) {
+      cancelAnimationFrame(listening.raf);
+      ctx.suspend(); // para el reloj del audio, con todo lo que ya estaba programado
+      return;
+    }
+    cancelAnimationFrame(rafId);
+    stopDrone();
+    acc.pause();
+    setLive(null, true);
+    if (concert) {
+      concert.clickOut.disconnect(); // también los golpes ya programados
+      concert.rec?.audio.pause();
+      stopOthers();
+      $('curDetected').textContent = '⏸ En pausa';
+      return;
+    }
+    pluckSrc?.stop(); pluckSrc = null;
+    clearHold();
+    setHint('En pausa. Pulsa «Seguir» cuando quieras', null);
+  }
+
+  function clearPause() {
+    paused = null;
+    $('pauseBtn').textContent = '⏸ Pausa';
+  }
+
+  async function resume() {
+    const was = paused;
+    if (!was || was.busy) return;
+    if (listening) {
+      clearPause();
+      ctx.resume();
+      listening.follow();
+      return;
+    }
+    if (stream.getTracks().some((t) => t.readyState === 'ended')) { // Android puede cerrar el micro si se ha ido a otra app
+      was.busy = true;
+      try { await startMic($('speakerMusic').checked || !!$('drone').value); } catch (e) {
+        was.busy = false;
+        const msg = 'No se pudo abrir el micrófono: ' + (e.message || e.name);
+        if (concert) $('curDetected').textContent = msg; else setHint(msg, 'var(--warn)');
+        return;
+      }
+      if (paused !== was) { if (!paused) stopMic(); return; } // mientras tanto se ha parado
+    }
+    clearPause();
+    startDrone(parseInt($('drone').value, 10) || 0);
+    if (was.acc) acc.play().catch(() => {});
+    lastFrame = 0;
+    if (concert) { resumeConcert(was.at - concert.t0); return; }
+    // El rato en pausa no cuenta como tardar en encontrar la nota.
+    const gone = performance.now() - was.at;
+    noteStart += gone;
+    if (foundAt !== null) foundAt += gone;
+    history = []; needReattack = false; wrongSince = null; quietSince = null;
+    resetBow();
+    setHint(byEar && !verified ? EAR_HINT : `Seguimos: toca ${song[idx].name}`, null);
+    loop();
+  }
+
+  // En «Empezar», los demás botones también quitan la pausa.
+  function orResume(fn) {
+    return async () => {
+      if (paused) await resume();
+      if (!paused && stream) fn();
+    };
+  }
+
+  // Retrocede unos tiempos y cuenta hasta donde se paró: así da tiempo a colocar el violín y a coger el pulso.
+  // Lo que ya tenía resultado lo conserva.
+  function resumeConcert(ms) {
+    const go = concert.go = Math.max(concert.go, ms), { beats, lead, rec } = concert;
+    const known = go <= 0 || beats.some((b) => b.at >= 0); // si no se sabe cómo son los compases, solo están los de la entrada
+    concert.count = known ? beats.map((b) => b.at).filter((at) => at < go - 5).slice(-(go > 0 ? lead : Infinity))
+      : Array.from({ length: lead }, (_, i) => go - (lead - i) * beats[0].len);
+    const from = concert.count[0], now = performance.now();
+    concert.t0 = now + CLICK_AHEAD_MS + 100 - from;
+    concert.counted = 0;
+    concert.clicked = -Infinity;
+    concert.zero = ctx.currentTime - now / 1000 - (ctx.outputLatency || 0);
+    concert.clickOut = ctx.createGain();
+    concert.clickOut.connect(ctx.destination);
+    setClicks(from - 5);
+    // La nota que se quedó a medias se escucha entera otra vez.
+    song.forEach((n) => { if (n.window && !n.result) { n.hitMs = n.wrongMs = 0; n.readings = []; } });
+    if (rec && !rec.audio.ended) {
+      const want = rec.from + ((from - rec.at) * rec.speed) / 1000, start = Math.max(rec.start, want);
+      Object.assign(rec, { from: start, at: from + ((start - want) * 1000) / rec.speed, asked: 0, on: false });
+      rec.audio.currentTime = start;
+    }
+    if (concert.others) playOthers();
+    idx = Math.max(0, road.starts.findLastIndex((at) => at <= from)); prevMidi = null;
+    renderNote();
+    concertLoop();
+  }
+
+  // Con la pantalla apagada o en otra app no se oye nada: se queda en pausa.
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
   function median(arr) {
     const s = [...arr].sort((a, b) => a - b);
@@ -4555,11 +4671,12 @@
   $('conAgainBtn').addEventListener('click', startConcert);
   $('conRestart').addEventListener('click', () => { if (concert) { closeConcert(true); startConcert(); } });
   $('conBackBtn').addEventListener('click', showConcertSetup);
-  $('skipBtn').addEventListener('click', () => advance(true));
-  $('restartBtn').addEventListener('click', () => reset());
-  $('refBtn').addEventListener('click', playRef);
-  $('barBack').addEventListener('click', () => barStep(-1));
-  $('barNext').addEventListener('click', () => barStep(1));
+  $('pauseBtn').addEventListener('click', () => (paused ? resume() : pause()));
+  $('skipBtn').addEventListener('click', orResume(() => advance(true)));
+  $('restartBtn').addEventListener('click', orResume(reset));
+  $('refBtn').addEventListener('click', orResume(playRef));
+  $('barBack').addEventListener('click', orResume(() => barStep(-1)));
+  $('barNext').addEventListener('click', orResume(() => barStep(1)));
   $('againBtn').addEventListener('click', () => { $('summary').classList.add('hidden'); $('setup').classList.remove('hidden'); });
 
   // ---------- El menú de ajustes ----------
@@ -4615,7 +4732,7 @@
   });
 
   document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState === 'hidden') { stopListening(); stopPreview(); }
+    if (document.visibilityState === 'hidden') stopPreview();
     if (document.visibilityState === 'visible' && stream && !wakeLock) {
       try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
     }

@@ -56,6 +56,10 @@ Una partitura importada se corrige sobre sí misma. Las obras y ejemplos que vie
 
 Con «Desde el compás» y «Hasta el compás», o tocándolos en la partitura con «👆 Elegir en la partitura», se estudia solo ese trozo en «Empezar», «Concierto» y «Escuchar». «🔁 Repetir» lo repite sin parar en «Empezar» y «Escuchar»; al pulsar «Parar» sale el resumen de la última vuelta entera. Cada pieza recuerda sus compases. En «Empezar» también se va a otro compás con «◀ Compás» y «Compás ▶», o tocándolo en la partitura. Una nota ligada desde antes del trozo no se pide.
 
+### La pausa
+
+«⏸ Pausa» para en cualquier momento de «Empezar», «Concierto» y «Escuchar», y «▶ Seguir» continúa desde ahí, sin perder lo ya tocado. En «Concierto» la música retrocede hasta cuatro tiempos y cuenta otra vez hasta el sitio donde se paró, para dar tiempo a colocar el violín; las notas que ya tenían resultado lo conservan. En pausa también se pueden cambiar la velocidad y el metrónomo. Si se apaga la pantalla o se va a otra app, se queda en pausa. En «Empezar», el rato en pausa no cuenta como tiempo buscando la nota.
+
 ### La cuenta atrás
 
 En «Empezar» no hay ritmo ni arcos: cuando la nota está afinada se pone verde, cuenta 2, 1 (un segundo cada número) mientras se mantiene y pasa a la siguiente. En «Mantener cada nota» se elige de 1 a 5 segundos. Un corte de hasta 1,5 s, como un cambio de arco, deja la cuenta parada; si se desafina más de 0,3 s, empieza otra vez. Dos notas iguales seguidas no piden cambio de arco: la cuenta se repite. Las notitas de adorno siguen siendo cortas. El tiempo del resumen es lo que se tarda en encontrar la nota, sin la cuenta.
