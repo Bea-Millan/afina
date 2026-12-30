@@ -22,6 +22,16 @@ Por cada pieza se guardan, junto a las subcarpetas o al PDF:
 En los tutti, el libro imprime en pequeño lo que toca el piano. Esas notas se marcan
 como «notas guía» (<cue/>), y Afina las quita al importar.
 
+Los números de dedo que van encima de las notas se leen, y Afina saca de ellos la posición
+(primera, tercera…). También se puede marcar la posición con rotulador, pintando las notas o
+con una raya encima, y decir qué es cada color. Hay que escanear en color:
+
+    uv run fotos_a_musicxml.py "Mis partituras" --colores "amarillo=3 azul=4"
+
+o dejarlo escrito en un archivo «colores.json» dentro de la carpeta:
+
+    {"amarillo": 3, "azul": 4}
+
 El lector es homr (https://github.com/liebharc/homr). La primera vez descarga sus
 modelos; después funciona sin internet.
 """
@@ -32,6 +42,7 @@ import contextlib
 import copy
 import html
 import io
+import json
 import re
 import sys
 import tempfile
@@ -226,6 +237,364 @@ def marcar_piano(raiz, cabezas):
     return compases
 
 
+# ---------- Dedos y posiciones ----------
+
+LINEAS_AL_AIRE = (25, 29, 33, 37)  # Sol3, Re4, La4 y Mi5, contando notas desde el Do0
+# Tono (en grados) en el que empieza cada color de rotulador.
+COLORES = ((0, "rojo"), (12, "naranja"), (42, "amarillo"), (72, "verde"), (165, "azul"), (250, "morado"), (290, "rosa"), (345, "rojo"))
+
+
+def leer_colores(texto):
+    """«amarillo=3 azul=4», o un archivo json con {"amarillo": 3, "azul": 4}, en {color: posición}."""
+    try:
+        if texto.lower().endswith(".json"):
+            pares = json.loads(Path(texto).expanduser().read_text(encoding="utf-8-sig")).items()
+        else:
+            pares = [p.split("=") for p in re.sub(r"\s*[=:]\s*", "=", texto).replace(",", " ").split()]
+        colores = {c.strip().lower(): int(re.match(r"\s*(\d+)", str(p))[1]) for c, p in pares}
+    except (OSError, ValueError, TypeError, AttributeError):
+        raise argparse.ArgumentTypeError('escríbelo así: "amarillo=3 azul=4"') from None
+    validos = {n for _, n in COLORES}
+    if malos := [c for c in colores if c not in validos]:
+        raise argparse.ArgumentTypeError(f"no conozco el color «{malos[0]}». Valen: {', '.join(sorted(validos))}")
+    if any(not 1 <= p <= 7 for p in colores.values()):
+        raise argparse.ArgumentTypeError("las posiciones van de 1 a 7")
+    return colores
+
+
+@contextlib.contextmanager
+def medir_pentagramas(homr):
+    """Guarda en la lista (izquierda, derecha, arriba, abajo) de cada pentagrama, en puntos de la foto."""
+    lista, detectar = [], homr.detect_single_staffs
+
+    def detectar_y_guardar(*args):
+        hoja = detectar(*args)
+        for s in hoja.staffs:
+            (x1, y1), (x2, y2) = hoja.to_input_image((s.min_x, s.min_y)), hoja.to_input_image((s.max_x, s.max_y))
+            lista.append(tuple(float(v) for v in (x1, x2, y1, y2)))
+        return hoja
+
+    homr.detect_single_staffs = detectar_y_guardar
+    try:
+        yield lista
+    finally:
+        homr.detect_single_staffs = detectar
+
+
+def sitio_de(nota):
+    for c in nota:
+        if c.tag is ET.Comment and (m := re.search(r"imgpos: (\d+), (\d+)", c.text)):
+            return int(m[1]), int(m[2])
+    return None
+
+
+def linea_de(nota):
+    return int(nota.findtext("pitch/octave")) * 7 + "CDEFGAB".index(nota.findtext("pitch/step"))
+
+
+def notas_de(raiz, cabezas, pentagramas):
+    """[(notas que suenan a la vez, de aguda a grave, x, y de la más aguda, compás)], sin las del piano.
+
+    El punto que da homr puede irse a la nota de al lado, así que en cada pentagrama se casan en orden
+    las notas leídas con las cabezas que se ven en la foto, por su sitio y por su altura.
+    """
+    grupos = []
+    for compas in raiz.iter("measure"):
+        for nota in compas.findall("note"):
+            if nota.find("pitch") is None or nota.find("cue") is not None or not (sitio := sitio_de(nota)):
+                continue
+            if nota.find("chord") is not None and grupos:
+                grupos[-1][0].append((nota, sitio))
+            else:
+                grupos.append(([(nota, sitio)], compas))
+    grupos = [[sorted((n for n, _ in g), key=linea_de, reverse=True), median(x for _, (x, _) in g), min(y for _, (_, y) in g), c] for g, c in grupos]
+    espacio = espacio_de(pentagramas)
+    for p in pentagramas:
+        suyas = [g for g in grupos if pentagrama_de(g[1], g[2], pentagramas) == p]
+        # Las cabezas que están una encima de otra son un acorde: cuenta la de arriba.
+        vistas = []
+        for x, y, _ in sorted(c for c in cabezas if pentagrama_de(c[0], c[1], pentagramas) == p):
+            if vistas and x - vistas[-1][0] < 0.6 * espacio:
+                vistas[-1][1] = min(vistas[-1][1], y)
+            else:
+                vistas.append([x, y])
+        for g, (x, y) in casar(suyas, vistas, espacio):
+            g[1], g[2] = x, y
+    return grupos
+
+
+def casar(grupos, vistas, espacio):
+    """[(nota, cabeza)] en el mismo orden, con el menor desajuste posible. Puede sobrar alguna de los dos lados."""
+    if not grupos or not vistas:
+        return []
+    # Cuánto se aparta cada cabeza de la altura de la nota, quitando lo que se aparte el pentagrama entero.
+    alturas = [-linea_de(g[0][0]) * espacio / 2 for g in grupos]
+    cero = median(min(vistas, key=lambda v: abs(v[0] - g[1]))[1] - a for g, a in zip(grupos, alturas))
+    SOBRA = 2.5
+    n, m = len(grupos), len(vistas)
+    coste = [[0.0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n + 1):
+        for j in range(m + 1):
+            if i and j:
+                (x, y), g = vistas[j - 1], grupos[i - 1]
+                par = min(abs(x - g[1]) / espacio * 0.4, 6) + min(abs(y - cero - alturas[i - 1]) / espacio * 1.5, 4)
+                coste[i][j] = min(coste[i - 1][j - 1] + par, coste[i - 1][j] + SOBRA, coste[i][j - 1] + SOBRA)
+            else:
+                coste[i][j] = (i + j) * SOBRA
+    pares, i, j = [], n, m
+    while i and j:
+        if coste[i][j] == coste[i - 1][j] + SOBRA:
+            i -= 1
+        elif coste[i][j] == coste[i][j - 1] + SOBRA:
+            j -= 1
+        else:
+            i, j = i - 1, j - 1
+            pares.append((grupos[i], vistas[j]))
+    return pares
+
+
+def espacio_de(pentagramas):
+    """Puntos de la foto que hay entre dos líneas del pentagrama."""
+    return median((abajo - arriba) / 4 for _, _, arriba, abajo in pentagramas)
+
+
+def pentagrama_de(x, y, pentagramas):
+    return min(pentagramas, key=lambda p: max(p[2] - y, y - p[3], 0) + max(p[0] - x, x - p[1], 0) * 3)
+
+
+def sin_lineas(tinta, espacio):
+    """Quita las líneas del pentagrama, para separar los números que las tocan."""
+    import cv2
+    import numpy as np
+
+    lineas = cv2.morphologyEx(tinta, cv2.MORPH_OPEN, np.ones((1, round(3 * espacio)), np.uint8))
+    lineas = cv2.dilate(lineas, np.ones((3, 1), np.uint8)) & tinta
+    # Donde el trazo sigue hacia arriba o hacia abajo hay algo más que la línea: se deja.
+    gordo = cv2.morphologyEx(tinta, cv2.MORPH_OPEN, np.ones((max(3, round(0.32 * espacio)), 1), np.uint8))
+    return tinta & ~(lineas & ~gordo)
+
+
+_lector = None
+
+
+def leer_letras(trozos):
+    """[(texto, seguridad)] de cada trocito de imagen, con el mismo lector de textos que trae homr."""
+    global _lector
+    from rapidocr import RapidOCR
+    from rapidocr.ch_ppocr_rec import TextRecInput
+
+    if _lector is None:
+        _lector = RapidOCR(params={"Global.log_level": "critical"})._load_rec_model()
+    salida = _lector(TextRecInput(img=trozos))
+    return list(zip(salida.txts or [""] * len(trozos), salida.scores))
+
+
+def buscar_numeros(imagen, pentagramas):
+    """[(x, y, dedo)] de los números sueltos del 0 al 4 que hay en la foto."""
+    import cv2
+    import numpy as np
+
+    espacio = espacio_de(pentagramas)
+    gris = cv2.cvtColor(np.asarray(imagen), cv2.COLOR_RGB2GRAY)
+    gris = np.clip(gris / np.maximum(color_del_papel(gris), 40) * 255, 0, 255).astype(np.uint8)
+    tinta = np.where(gris < 140, 255, 0).astype(np.uint8)
+    limpia = sin_lineas(tinta, espacio)
+    n, etiquetas, cajas, _ = cv2.connectedComponentsWithStats(limpia, connectivity=8)
+    letras = []
+    for i in range(1, n):
+        x, y, ancho, alto, area = (int(v) for v in cajas[i])
+        if 0.7 * espacio < alto < 1.7 * espacio and 0.22 * espacio < ancho < 1.4 * espacio and area > 0.12 * ancho * alto:
+            letras.append((i, x, y, ancho, alto))
+
+    def junto(a, b):
+        """Si b va justo a la derecha de a, en el mismo renglón: son letras de una palabra."""
+        (_, xa, ya, wa, ha), (_, xb, yb, _, hb) = a, b
+        hueco = xb - (xa + wa)
+        return -0.2 * espacio < hueco < 0.45 * espacio and xb > xa and min(ya + ha, yb + hb) - max(ya, yb) > 0.5 * min(ha, hb)
+
+    buenas = []
+    for a in letras:
+        cerca = [b for b in letras if b is not a and abs(b[1] - a[1]) < 4 * espacio and abs(b[2] - a[2]) < 2 * espacio]
+        antes = [b for b in cerca if junto(b, a)]
+        # Delante puede haber una alteración («♯3»), pero no dos letras.
+        if any(junto(a, b) for b in cerca) or any(junto(c, b) for b in antes for c in letras if c is not b):
+            continue
+        # Un número de dedo está pegado a algo: la nota, la barra, un acento… Uno con un hueco debajo es del
+        # título, o la digitación de abajo del pentagrama anterior.
+        _, x, y, ancho, alto = a
+        centro, base = x + ancho // 2, y + alto + round(0.15 * espacio)
+        debajo = tinta[base:base + round(1.6 * espacio), max(0, centro - round(0.45 * espacio)):centro + round(0.45 * espacio)]
+        if np.count_nonzero(debajo) < 0.05 * espacio**2:
+            continue
+        buenas.append(a)
+    if not buenas:
+        return []
+    trozos = []
+    for i, x, y, ancho, alto in buenas:
+        suyo = cv2.dilate((etiquetas[y:y + alto, x:x + ancho] == i).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+        t = np.where(suyo, gris[y:y + alto, x:x + ancho], 255).astype(np.uint8)
+        t = cv2.copyMakeBorder(t, *[alto // 2] * 4, cv2.BORDER_CONSTANT, value=255)
+        trozos.append(cv2.cvtColor(t, cv2.COLOR_GRAY2BGR))
+    numeros = []
+    for (i, x, y, ancho, alto), (texto, seguro) in zip(buenas, leer_letras(trozos)):
+        # El 4 de imprenta antigua le cuesta más al lector, pero casi nunca es otra cosa.
+        if texto not in ("0", "1", "2", "3", "4") or seguro < (0.4 if texto == "4" else 0.7):
+            continue
+        # Un trozo de ligadura o un silencio se parecen a un 1, pero no tienen el palo recto.
+        if texto == "1" and (etiquetas[y:y + alto, x:x + ancho] == i).mean(axis=0).max() < 0.75:
+            continue
+        numeros.append((x + ancho / 2, y + alto / 2, int(texto)))
+    return numeros
+
+
+def poner_dedos(grupos, imagen, pentagramas):
+    """Escribe en cada nota el número de dedo que tiene encima. Devuelve cuántos ha puesto.
+
+    Los que van por debajo se dejan: suelen ser otra digitación, para elegir.
+    """
+    if not pentagramas:
+        return 0
+    espacio, suyos = espacio_de(pentagramas), {}
+    for x, y, dedo in buscar_numeros(imagen, pentagramas):
+        cerca = []
+        # Si está mucho más cerca del pentagrama de arriba que de la nota, es la digitación de abajo de aquel.
+        encima = max((abajo for p1, p2, _, abajo in pentagramas if p1 <= x <= p2 and abajo < y + 0.5 * espacio), default=float("-inf"))
+        for i, (_, nx, ny, _) in enumerate(grupos):
+            izquierda, derecha, arriba, abajo = pentagrama_de(nx, ny, pentagramas)
+            # Encima de la nota y del pentagrama (o casi), sin otro pentagrama en medio.
+            if abs(nx - x) < 0.9 * espacio and 0.8 * espacio < ny - y < 10 * espacio and y < arriba + 0.6 * espacio \
+                    and y - encima > 0.6 * (min(ny, arriba) - y) \
+                    and not any(a <= ny and b > y and (a, b) != (arriba, abajo) and p1 <= x <= p2 for p1, p2, a, b in pentagramas):
+                cerca.append((abs(nx - x), i))
+        if cerca:
+            suyos.setdefault(min(cerca)[1], []).append((y, dedo))
+    puestos = 0
+    for i, dedos in suyos.items():
+        notas, compas = grupos[i][0], grupos[i][3]
+        dedos = [d for _, d in sorted(dedos)]
+        # El 3 de un tresillo va sobre la nota del medio.
+        if dedos[-1] == 3 and es_centro_de_tresillo(notas[0], compas):
+            continue
+        # En un acorde, de arriba abajo; en una nota sola, el más cercano.
+        pares = zip(notas, dedos) if len(notas) > 1 and len(dedos) == len(notas) else [(notas[0], dedos[-1])] if len(notas) == 1 else []
+        for nota, dedo in pares:
+            tecnica = hijo(hijo(nota, "notations", antes=("lyric",)), "technical")
+            ET.SubElement(tecnica, "fingering").text = str(dedo)
+            puestos += 1
+    return puestos
+
+
+def es_centro_de_tresillo(nota, compas):
+    if nota.findtext("time-modification/actual-notes") != "3":
+        return False
+    seguidas = []
+    for otra in compas.findall("note"):
+        if otra.find("chord") is not None or otra.find("grace") is not None:
+            continue
+        if otra.findtext("time-modification/actual-notes") != "3":
+            seguidas = []
+            continue
+        seguidas.append(otra)
+        if otra is nota:
+            return len(seguidas) % 3 == 2
+    return False
+
+
+def hijo(el, nombre, antes=()):
+    """El hijo con ese nombre; si no está, lo crea."""
+    if (h := el.find(nombre)) is None:
+        h = ET.Element(nombre)
+        sitio = next((k for k, x in enumerate(el) if x.tag in antes), len(el))
+        el.insert(sitio, h)
+    return h
+
+
+def color_del_papel(foto):
+    """El color del papel en cada zona, para que no cuenten las sombras ni el papel amarillento."""
+    import cv2
+
+    alto, ancho = foto.shape[:2]
+    peque = cv2.resize(foto, (max(1, ancho // 24), max(1, alto // 24)), interpolation=cv2.INTER_AREA)
+    # Primero lo más claro de cada zona (sin la tinta) y luego lo más corriente alrededor (sin el rotulador).
+    peque = cv2.dilate(peque, cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5)))
+    lado = min(51, (min(peque.shape[:2]) - 1) | 1)
+    return cv2.resize(cv2.medianBlur(peque, lado) if lado > 1 else peque, (ancho, alto), interpolation=cv2.INTER_LINEAR).astype("float32")
+
+
+def separar_colores(imagen):
+    """Devuelve la foto sin rotulador (para homr) y dónde hay color: tono en grados, o -1."""
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    rgb = np.asarray(imagen).astype(np.float32)
+    limpio = np.clip(rgb / np.maximum(color_del_papel(np.asarray(imagen)), 60), 0, 1)
+    limpio = cv2.GaussianBlur(limpio, (5, 5), 0)
+    hsv = cv2.cvtColor(limpio, cv2.COLOR_RGB2HSV)
+    tono = np.where((hsv[..., 1] > 0.22) & (hsv[..., 2] > 0.5), hsv[..., 0], -1)
+    pintado = cv2.dilate((tono >= 0).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    # Donde hay rotulador, el canal más claro: la tinta negra sigue negra y el color desaparece.
+    claro = np.where(pintado[..., None], np.clip(limpio.max(axis=2, keepdims=True) * 255, 0, 255), rgb)
+    return Image.fromarray(claro.astype(np.uint8)), tono
+
+
+def color_de(tonos, minimo, colores):
+    """El color que más hay entre esos puntos, si es uno de los elegidos y pasa del mínimo."""
+    import numpy as np
+
+    nombres = np.searchsorted([d for d, _ in COLORES], tonos[tonos >= 0], side="right") - 1
+    cuenta = {}
+    for k, n in zip(*np.unique(nombres, return_counts=True)):
+        nombre = COLORES[k][1]
+        cuenta[nombre] = cuenta.get(nombre, 0) + int(n)
+    cuenta = {c: n for c, n in cuenta.items() if c in colores and n >= minimo}
+    return max(cuenta, key=cuenta.get) if cuenta else None
+
+
+def poner_posiciones(grupos, tono, pentagramas, colores, posicion):
+    """Escribe «3ª pos.» donde cambia el color de las notas y «1ª pos.» donde deja de haberlo.
+
+    Vale la nota pintada o una raya por encima. posicion es la que venía de la página anterior.
+    Devuelve (posición con la que acaba, cuántas notas tienen color).
+    """
+    if not pentagramas:
+        return posicion, 0
+    espacio = espacio_de(pentagramas)
+    pintadas = []
+    for _, x, y, _ in grupos:
+        izquierda, derecha, arriba, _ = pentagrama_de(x, y, pentagramas)
+        encima = [abajo for p1, p2, _, abajo in pentagramas if abajo < arriba and p1 <= x <= p2]
+        techo = arriba - min(8 * espacio, 0.6 * (arriba - max(encima)) if encima else 8 * espacio)
+        x1, x2 = max(0, round(x - 0.6 * espacio)), round(x + 0.6 * espacio)
+        cabeza = tono[max(0, round(y - espacio)):round(y + espacio), x1:x2]
+        color = color_de(cabeza, 0.25 * cabeza.size, colores)
+        if not color:
+            columna = tono[max(0, round(min(techo, y - espacio))):round(y), x1:x2]
+            color = color_de(columna, 0.2 * espacio * 1.2 * espacio, colores)
+        pintadas.append(color)
+    # Una nota suelta sin color entre dos del mismo es un descuido.
+    for i in range(1, len(pintadas) - 1):
+        if not pintadas[i] and pintadas[i - 1] and pintadas[i - 1] == pintadas[i + 1]:
+            pintadas[i] = pintadas[i - 1]
+    for (notas, _, _, compas), color in zip(grupos, pintadas):
+        ahora = colores[color] if color else 1
+        if ahora != posicion:
+            primera = min((list(compas).index(n), n) for n in notas)[0]
+            texto = ET.Element("direction", placement="above")
+            ET.SubElement(ET.SubElement(texto, "direction-type"), "words").text = f"{ahora}ª pos."
+            if pentagrama := notas[0].findtext("staff"):
+                ET.SubElement(texto, "staff").text = pentagrama
+            compas.insert(primera, texto)
+            posicion = ahora
+        if color:  # si un número de dedo no puede ser de esa posición, manda el color
+            for nota in notas:
+                tecnica = nota.find("notations/technical")
+                dedo = tecnica.find("fingering") if tecnica is not None else None
+                if dedo is not None and int(dedo.text) and not any(linea_de(nota) - aire == int(dedo.text) + ahora - 1 for aire in LINEAS_AL_AIRE):
+                    tecnica.remove(dedo)
+    return posicion, sum(map(bool, pintadas))
+
+
 # ---------- Revisión de lo leído ----------
 
 def duracion(compas, divisiones):
@@ -335,19 +704,20 @@ def informe(nombre, paginas, archivo):
 img,svg{{width:100%;height:auto}}.mal,.dudoso{{color:#c00}}.dudoso *{{fill:#c00;stroke:#c00}}.piano{{color:#0067c5}}</style>
 <h1>{html.escape(nombre)}</h1><p>A la izquierda, tu página; a la derecha, lo que se ha leído. En rojo, los compases que no cuadran.
 En azul, las notas pequeñas que toca el piano: Afina no las pide.
-<b>Compara también los negros:</b> si una nota está mal leída pero dura lo mismo, no sale en rojo. Las digitaciones no se leen.
+<b>Compara también los negros:</b> si una nota está mal leída pero dura lo mismo, no sale en rojo. Los números
+de dedo y la posición («3ª pos.») también pueden fallar.
 Corrige en MuseScore el archivo «{html.escape(nombre)}.musicxml».</p>{''.join(trozos)}</html>""", encoding="utf-8")
 
 
 # ---------- Lectura ----------
 
-def leer_pieza(nombre, salida, hojas, registro):
+def leer_pieza(nombre, salida, hojas, registro, colores=None):
     from homr import main as homr
     from homr.music_xml_generator import XmlGeneratorArguments, last_time_signatures
     from homr.relieur import process_concat
 
     ajustes = homr.ProcessingConfig(False, False, False, False, -1, False, False, False, False)
-    paginas, xmls, tiempos, total = [], [], None, 0
+    paginas, xmls, tiempos, total, posicion = [], [], None, 0, 1
     with tempfile.TemporaryDirectory() as tmp:
         for n, (ruta, numero) in enumerate(hojas, 1):
             etiqueta = ruta.name if numero is None else f"{ruta.name}, página {numero}"
@@ -359,7 +729,11 @@ def leer_pieza(nombre, salida, hojas, registro):
                 im = abrir_pagina(ruta, numero)
                 im.save(copia, compress_level=1)
                 pagina["mini"] = miniatura(copia)
-                with contextlib.redirect_stderr(registro), medir_cabezas(homr) as cabezas:
+                tono = None
+                if colores:
+                    im, tono = separar_colores(im)
+                    im.save(copia, compress_level=1)
+                with contextlib.redirect_stderr(registro), medir_cabezas(homr) as cabezas, medir_pentagramas(homr) as pentagramas:
                     xml = homr.process_image(str(copia), ajustes, XmlGeneratorArguments(), tiempos)
                 # Los comentarios de homr dicen en qué punto de la foto está cada nota.
                 raiz = ET.parse(xml, ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))).getroot()
@@ -369,6 +743,12 @@ def leer_pieza(nombre, salida, hojas, registro):
                 continue
             tiempos = last_time_signatures(raiz)
             pagina["piano"] = marcar_piano(raiz, cabezas)
+            with contextlib.redirect_stderr(registro):
+                grupos = notas_de(raiz, cabezas, pentagramas) if pentagramas else []
+                dedos = poner_dedos(grupos, im, pentagramas)
+            pintadas = 0
+            if colores:
+                posicion, pintadas = poner_posiciones(grupos, tono, pentagramas, colores, posicion)
             ET.ElementTree(raiz).write(xml, encoding="UTF-8", xml_declaration=True)
             pagina["dudosos"] = compases_dudosos(raiz)
             compases = max((len(p.findall("measure")) for p in raiz.iter("part")), default=0)
@@ -378,7 +758,9 @@ def leer_pieza(nombre, salida, hojas, registro):
             pagina["raiz"] = raiz
             total += compases
             xmls.append(xml)
-            print(f"{compases} compases, {len(pagina['dudosos'])} dudosos" + (f", piano en {tramos(pagina['desde'] + i + 1 for i in pagina['piano'])}" if pagina["piano"] else "") + (" (foto pequeña: mejor con más resolución)" if max(im.size) < 1800 else ""))
+            if colores and not pintadas:
+                print("no veo ninguno de los colores (¿está escaneada en color?), ", end="")
+            print(f"{compases} compases, {len(pagina['dudosos'])} dudosos, {dedos} números de dedo" + (f", {pintadas} notas con color" if colores else "") + (f", piano en {tramos(pagina['desde'] + i + 1 for i in pagina['piano'])}" if pagina["piano"] else "") + (" (foto pequeña: mejor con más resolución)" if max(im.size) < 1800 else ""))
 
         if xmls:
             with contextlib.redirect_stderr(registro):
@@ -399,6 +781,8 @@ def main():
     ap.add_argument("carpeta", nargs="?", help="carpeta con una subcarpeta de fotos o un PDF por pieza, o un solo PDF")
     ap.add_argument("--paginas", type=rango_paginas, metavar="4-6", help="solo estas páginas del PDF")
     ap.add_argument("--nombre", help="nombre de la pieza, al leer un solo PDF")
+    ap.add_argument("--colores", type=leer_colores, metavar='"amarillo=3 azul=4"',
+                    help="qué posición es cada color de rotulador, o un archivo .json con lo mismo (si no, vale el colores.json de la carpeta)")
     ap.add_argument("--repetir", action="store_true", help="vuelve a leer las piezas ya hechas y borra tus correcciones")
     args = ap.parse_args()
     texto = args.carpeta or input("Arrastra aquí la carpeta o el PDF y pulsa Intro: ")
@@ -414,6 +798,11 @@ def main():
         piezas = buscar_piezas(carpeta)
     else:
         sys.exit(f"No encuentro ni una carpeta ni un PDF en: {carpeta}")
+    if args.colores is None and (carpeta / "colores.json").is_file():
+        try:
+            args.colores = leer_colores(str(carpeta / "colores.json"))
+        except argparse.ArgumentTypeError as e:
+            sys.exit(f"No entiendo «colores.json»: {e}.")
     if not piezas:
         sys.exit(f"No hay fotos (jpg, png, webp o heic) ni PDF en {carpeta} ni en sus subcarpetas.")
 
@@ -430,7 +819,7 @@ def main():
             print(f"\n{nombre}")
             if (salida / f"{nombre}.musicxml").exists() and not args.repetir:
                 print("  Ya estaba hecha, no la toco (para volver a leerla: --repetir).")
-            elif not leer_pieza(nombre, salida, hojas, registro):
+            elif not leer_pieza(nombre, salida, hojas, registro, args.colores):
                 problemas.append(nombre)
     print(f"\nTerminado. Resultados en: {carpeta}")
     print("Abre cada «… - revisar.html» y compáralo con el libro antes de importar la pieza en Afina.")

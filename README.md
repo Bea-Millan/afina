@@ -56,7 +56,7 @@ Una partitura importada se corrige sobre sí misma. Las obras y ejemplos que vie
 
 Si la partitura tiene posiciones, al tocar se ve en cuál va cada parte: una tira de color a la izquierda de las cuerdas o una raya encima del pentagrama, y un aviso al cambiar. La cuerda y el dedo salen para esa posición. Es solo una guía: el micro puntúa la nota, no cómo se toca. En «⚙️ Ajustes», «Posición de la mano» lo quita, y entonces los dedos salen como si todo fuera en primera.
 
-Al importar un MusicXML que trae números de dedo (o textos como «3ª pos.»), la posición se deduce de ellos: hasta el siguiente número, la mano se queda donde está. Sin números no se puede saber, porque la misma nota se toca en varias posiciones; solo es seguro que lo más agudo que Si5 pide salir de primera o estirar el cuarto dedo. `fotos_a_musicxml.py` no lee los números y las obras que vienen con la app no los llevan.
+Al importar un MusicXML que trae números de dedo (o textos como «3ª pos.»), la posición se deduce de ellos: hasta el siguiente número, la mano se queda donde está. Sin números no se puede saber, porque la misma nota se toca en varias posiciones; solo es seguro que lo más agudo que Si5 pide salir de primera o estirar el cuarto dedo. `fotos_a_musicxml.py` lee los números y los colores de rotulador (más abajo); las obras que vienen con la app no los llevan.
 
 En el editor, en «Posición», se toca la primera nota del grupo y la última (pueden estar a mitad de compás) y se elige de 1ª a 7ª. «✨ Proponer en las notas agudas» pone una posición a las que no caben en primera, para revisarla. Lo que no tiene ninguna sale en primera. No hay media posición.
 
@@ -109,7 +109,17 @@ uv run fotos_a_musicxml.py "Libro.pdf" --paginas 4-6 --nombre "Mi pieza"
 
 Un PDF suelto dentro de la carpeta cuenta como una pieza.
 
-Al lado de cada pieza deja el `.musicxml` y un `… - revisar.html` con la foto junto a lo leído. Las notas pequeñas del piano se marcan como notas guía (`<cue/>`), se ven en azul en el informe y Afina las quita. Para reconocerlas compara su tamaño y mira si el violín está en silencio. Una pieza ya hecha se vuelve a leer con `--repetir`. No lee las digitaciones, y una nota mal leída que dure lo mismo no sale marcada: hay que compararlo siempre.
+Al lado de cada pieza deja el `.musicxml` y un `… - revisar.html` con la foto junto a lo leído. Las notas pequeñas del piano se marcan como notas guía (`<cue/>`), se ven en azul en el informe y Afina las quita. Para reconocerlas compara su tamaño y mira si el violín está en silencio. Una pieza ya hecha se vuelve a leer con `--repetir`. Una nota mal leída que dure lo mismo no sale marcada: hay que compararlo siempre.
+
+También lee los números de dedo que van encima de las notas, y de ellos saca Afina la posición. Los que van debajo del pentagrama no se usan, porque suelen ser otra digitación. Los números que tocan otro signo a veces se pierden.
+
+Para marcar la posición a mano, se pinta con rotulador (la nota, o una raya por encima), se escanea **en color** y se dice qué es cada color:
+
+```
+uv run fotos_a_musicxml.py "Mis partituras" --colores "amarillo=3 azul=4"
+```
+
+O se deja en un `colores.json` dentro de la carpeta, y vale siempre: `{"amarillo": 3, "azul": 4}`. Colores: amarillo, naranja, rojo, rosa, morado, azul y verde. Lo que no está pintado es primera, salvo que un número de dedo diga otra cosa; donde hay color, manda el color. En el MusicXML queda escrito «3ª pos.» donde cambia, y se puede corregir en MuseScore. Las piezas ya hechas necesitan `--repetir`, que borra las correcciones.
 
 Las fotos y partituras de cada usuario no se suben al repo.
 

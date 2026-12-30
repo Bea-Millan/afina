@@ -762,7 +762,7 @@
   // it.ff = [[línea, dedo, cuerda o NaN, midi], …]; bar.hh = [[negra, posición], …], de textos como «3ª pos.».
   function readHands(bars) {
     const some = bars.some((b) => b.hh || b.it.some((it) => it.ff));
-    let now = 1;
+    let now = 1, fixed = false; // fixed: lo dice un texto, así que no se corrige aunque una nota no llegue
     bars.forEach((bar) => {
       const said = bar.hh || [];
       delete bar.hh;
@@ -770,7 +770,7 @@
         const marks = it.ff || [];
         delete it.ff;
         if (!some) return;
-        while (said.length && said[0][0] <= it.a + 0.01) now = said.shift()[1];
+        while (said.length && said[0][0] <= it.a + 0.01) { now = said.shift()[1]; fixed = true; }
         const lines = it.p.map(([l]) => l);
         const spots = marks.filter(([, f]) => f > 0).flatMap(([l, f, string, midi]) => OPEN_LINES.flatMap((o, s) => {
           if (string >= 1 && string <= 4 && s !== 4 - string) return [];
@@ -779,13 +779,13 @@
           return h >= 1 && h <= MAX_HAND ? [h] : [];
         }));
         const far = (h) => Math.abs(h - now) + h * 0.6;
-        if (spots.length && !it.c) now = spots.reduce((a, b) => (far(b) < far(a) ? b : a));
-        else if (Math.max(...lines) - OPEN_LINES[3] > now + 4) now = Math.min(MAX_HAND, Math.max(...lines) - OPEN_LINES[3] - 3);
+        const next = spots.length && !it.c ? spots.reduce((a, b) => (far(b) < far(a) ? b : a)) : now;
+        if (next !== now) { now = next; fixed = false; } else if (fixed) { /* se queda */ } else if (Math.max(...lines) - OPEN_LINES[3] > now + 4) now = Math.min(MAX_HAND, Math.max(...lines) - OPEN_LINES[3] - 3);
         else if (now > 1 && lines[0] > OPEN_LINES[0] && lines[0] - OPEN_LINES[0] < now) now = 1;
         it.h = now;
         if (marks.length === 1 && it.p.length === 1 && !it.c) it.f = marks[0][1];
       });
-      if (said.length) now = said.at(-1)[1];
+      if (said.length) { now = said.at(-1)[1]; fixed = true; }
     });
   }
 
