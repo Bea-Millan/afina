@@ -72,6 +72,8 @@ En el editor, en «Posición», se toca la primera nota del grupo y la última (
 
 Con «Desde el compás» y «Hasta el compás», o tocándolos en la partitura con «👆 Elegir en la partitura», se estudia solo ese trozo en «Empezar», «Concierto» y «Escuchar». «🔁 Repetir» lo repite sin parar en «Empezar» y «Escuchar»; al pulsar «Parar» sale el resumen de la última vuelta entera. Cada pieza recuerda sus compases. En «Empezar» también se va a otro compás con «◀ Compás» y «Compás ▶», o tocándolo en la partitura. Una nota ligada desde antes del trozo no se pide.
 
+En «Concierto» no hace falta salir: en «⏸ Pausa», con «👆 Estudiar un pasaje» o tocando un compás en la partitura, se ve la pieza entera con los fallos marcados. Se señala desde qué compás y hasta cuál, y el pasaje se repite, con su cuenta de entrada, hasta que se pulse «Parar», «Otro pasaje» o «↩ Volver al concierto», que sigue por donde se dejó y con lo ya puntuado. Con «Hasta el final» se toca una vez desde ese compás. La velocidad que se ponga estudiando no cambia la del concierto, y nunca baja sola. Al acabar un concierto también se puede ir a estudiar un pasaje desde el resultado; de ahí se vuelve al principio.
+
 ### La pausa
 
 «⏸ Pausa» para en cualquier momento de «Empezar», «Concierto» y «Escuchar», y «▶ Seguir» continúa desde ahí, sin perder lo ya tocado. En «Concierto» la música retrocede hasta cuatro tiempos y cuenta otra vez hasta el sitio donde se paró, para dar tiempo a colocar el violín; las notas que ya tenían resultado lo conservan. En pausa también se pueden cambiar la velocidad y el metrónomo. Si se apaga la pantalla o se va a otra app, se queda en pausa. En «Empezar», el rato en pausa no cuenta como tiempo buscando la nota.
