@@ -52,6 +52,14 @@ Una partitura importada se corrige sobre sí misma. Las obras y ejemplos que vie
 
 «📝 Escribir una nueva» empieza con ocho compases vacíos. Con «＋ Detrás» se va escribiendo, y al llenar un compás se pasa al siguiente.
 
+### Editar en el ordenador y pasar partituras
+
+`node herramientas/hacer_web.js` saca de `www/` el editor para el ordenador y lo deja en `web/`: es la misma página con `<html data-web>`, que esconde el micro y el juego (`appOnly`), pone lo suyo (`webOnly`) y añade teclado. Está publicado como página privada de Bea en claude.ai; cuando cambie el editor hay que volver a publicarlo.
+
+«📤 Pasar al ordenador» en la app (menú «Compartir» de Android, `CompartirPlugin.java`) y «💾 Descargar» en la web sacan un `.json` con las piezas tal como se guardan, así que no se pierden correcciones, posiciones ni las otras partes. Se abre en el otro lado con «Añadir partitura». Si ya hay una con el mismo nombre y es distinta, pregunta antes de cambiarla. Las grabaciones del acompañamiento no van en el archivo: se quedan donde estaban y, si cambian los tiempos, se casan otra vez solas.
+
+Las preguntas de sí o no usan `ask()`, no `confirm()`, que en la página publicada no funciona.
+
 ### La posición de la mano
 
 Si la partitura tiene posiciones, al tocar se ve en cuál va cada parte: una tira de color a la izquierda de las cuerdas o una raya encima del pentagrama, y un aviso al cambiar. La cuerda y el dedo salen para esa posición. Es solo una guía: el micro puntúa la nota, no cómo se toca. En «⚙️ Ajustes», «Posición de la mano» lo quita, y entonces los dedos salen como si todo fuera en primera.

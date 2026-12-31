@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(CompartirPlugin.class); // antes de super: ahí se carga la web
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         // Mientras se practica, la pantalla no se apaga.

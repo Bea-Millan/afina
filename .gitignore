@@ -17,3 +17,6 @@ __pycache__/
 *.mp3
 *.m4a
 *.flac
+
+# Lo que saca herramientas/hacer_web.js
+/web/

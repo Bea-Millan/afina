@@ -247,6 +247,20 @@
     #editor { width: 46%; max-height: none; }
   }
 
+  /* La misma página hace de editor en el ordenador (html data-web, lo pone herramientas/hacer_web.js) */
+  html:not([data-web]) .webOnly, html[data-web] .appOnly { display: none !important; }
+  [data-web] .editing main { max-width: none; }
+  @media (min-width: 1000px) { /* la partitura a la izquierda, entera de alto, y los botones a la derecha */
+    [data-web] .editing main { flex-direction: row; }
+    [data-web] #editor { width: 420px; max-height: none; }
+  }
+  [data-web] #webSteps { margin: 0; padding-left: 20px; line-height: 1.5; }
+  [data-web] #webSteps li + li { margin-top: 6px; }
+  @media (max-width: 999px), (max-height: 640px) { #edKeys { display: none; } }
+  #ask { width: min(440px, calc(100vw - 24px)); background: var(--panel); color: var(--ink); border: 1px solid #343A5E; border-radius: 16px; padding: 18px; }
+  #ask::backdrop { background: rgba(5,6,14,.65); }
+  #ask p { margin: 0 0 16px; line-height: 1.45; overflow-wrap: anywhere; }
+
   /* Resumen */
   table { width: 100%; border-collapse: collapse; font-size: 15px; }
   th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #2A2E4A; }
@@ -259,15 +273,15 @@
 <body>
 <main>
   <div class="row" style="justify-content: space-between">
-    <h1>Afina</h1>
-    <span class="row">
+    <h1>Afina<span class="webOnly"> · Editor de partituras</span></h1>
+    <span class="row appOnly">
       <span class="muted" id="micState">Micro apagado</span>
       <button id="setBtn">⚙️ Ajustes</button>
     </span>
   </div>
 
   <!-- Afinar las cuerdas: lo primero al abrir -->
-  <section class="panel" id="tuner">
+  <section class="panel appOnly" id="tuner">
     <h2 id="tTitle" style="margin: 0 0 12px; font-size: 20px">Primero, afinamos el violín</h2>
     <div id="tStrings"></div>
     <div id="tLive" class="hidden">
@@ -284,6 +298,15 @@
       <button id="tDoneBtn">Ya está afinado, a tocar</button>
     </div>
     <p class="muted" id="tErr" style="margin: 8px 0 0"></p>
+  </section>
+
+  <section class="panel webOnly">
+    <ol id="webSteps">
+      <li><b>De la tablet aquí.</b> En la app, dentro de «🎼 Añadir y corregir partituras», pulsa «📤 Pasar al ordenador». Con ese archivo, pulsa aquí «Añadir partitura». También puedes añadir un MusicXML.</li>
+      <li><b>Corrige.</b> Elige la pieza y pulsa «✏️ Corregir esta partitura».</li>
+      <li><b>De aquí a la tablet.</b> Pulsa «💾 Descargar», pasa el archivo a la tablet y ábrelo en la app con «Añadir partitura».</li>
+    </ol>
+    <p class="muted" style="margin: 10px 0 0">Las partituras se quedan en este navegador y no se suben a ningún sitio. Si borras sus datos, se pierden: descarga las que quieras conservar.</p>
   </section>
 
   <!-- Elegir la pieza y cómo tocarla -->
@@ -306,7 +329,7 @@
         <textarea id="customNotes" spellcheck="false">La4 Si4 Do#5 Re5 Mi5 Re5 Do#5 Si4 La4</textarea>
       </label>
     </div>
-    <div id="rangeBox" style="margin-top: 12px">
+    <div id="rangeBox" class="appOnly" style="margin-top: 12px">
       <div class="row" style="align-items: flex-end">
         <label>Desde el compás <select id="fromBar"></select></label>
         <label>Hasta el compás <select id="toBar"></select></label>
@@ -317,17 +340,17 @@
         <input type="checkbox" id="again"> 🔁 Repetir estos compases sin parar (en «Empezar» y «Escuchar»)
       </label>
     </div>
-    <label id="backBox" class="hidden" style="flex-direction: row; align-items: center; gap: 8px; min-height: 44px; margin-top: 12px">
+    <label id="backBox" class="appOnly hidden" style="flex-direction: row; align-items: center; gap: 8px; min-height: 44px; margin-top: 12px">
       <input type="checkbox" id="backOn"> <span id="backTxt"></span>
     </label>
-    <p id="backTip" class="muted hidden" style="margin: 0">En «Concierto», ponte auriculares, mejor con cable: si no, el micro oye también a los demás y se confunde.</p>
+    <p id="backTip" class="muted appOnly hidden" style="margin: 0">En «Concierto», ponte auriculares, mejor con cable: si no, el micro oye también a los demás y se confunde.</p>
     <div class="row" style="margin-top: 12px">
-      <button class="primary big" id="startBtn">▶ Empezar</button>
-      <button class="big" id="concertBtn">🎸 Concierto</button>
+      <button class="primary big appOnly" id="startBtn">▶ Empezar</button>
+      <button class="big appOnly" id="concertBtn">🎸 Concierto</button>
       <button class="big" id="listenBtn">🔊 Escuchar</button>
-      <button id="tuneBtn">🎻 Afinar las cuerdas</button>
+      <button id="tuneBtn" class="appOnly">🎻 Afinar las cuerdas</button>
     </div>
-    <p class="muted" style="margin: 8px 0 0">En «Empezar», cada nota te espera hasta que la afinas: se pone verde, cuenta hacia atrás mientras la mantienes y pasa a la siguiente. Sin ritmo y sin mirar el arco. En «Concierto» las notas pasan solas y al final ves cómo ha ido. La velocidad y el metrónomo se cambian allí, mientras suena.</p>
+    <p class="muted appOnly" style="margin: 8px 0 0">En «Empezar», cada nota te espera hasta que la afinas: se pone verde, cuenta hacia atrás mientras la mantienes y pasa a la siguiente. Sin ritmo y sin mirar el arco. En «Concierto» las notas pasan solas y al final ves cómo ha ido. La velocidad y el metrónomo se cambian allí, mientras suena.</p>
     <p class="muted" id="err" style="margin: 8px 0 0"></p>
     <p class="muted" id="importMsg" role="status" style="margin: 8px 0 0"></p>
     <div id="draftBox" class="row hidden" style="margin-top: 8px">
@@ -338,9 +361,11 @@
     <details id="scoresBox" style="margin-top: 12px">
       <summary>🎼 Añadir y corregir partituras</summary>
       <div class="row" style="margin-top: 12px">
-        <button id="importBtn">Añadir partitura (MusicXML)</button>
+        <button id="importBtn">Añadir partitura</button>
         <button id="editBtn">✏️ Corregir esta partitura</button>
         <button id="newBtn">📝 Escribir una nueva</button>
+        <button id="sendBtn" class="hidden"></button>
+        <button id="sendAllBtn" class="hidden"></button>
         <button id="delPieceBtn" class="hidden">Quitar esta partitura</button>
         <input type="file" id="xmlFile" class="hidden">
       </div>
@@ -353,7 +378,7 @@
           <button id="partCancel">Cancelar</button>
         </div>
       </div>
-      <div id="recBox" class="hidden" style="margin-top: 12px">
+      <div id="recBox" class="appOnly hidden" style="margin-top: 12px">
         <div class="row">
           <button id="recBtn">🎹 Añadir la grabación del acompañamiento</button>
           <button id="recDel" class="hidden">Quitar la grabación</button>
@@ -494,6 +519,7 @@
       <button id="edQuit">Salir</button>
       <button id="edSave" class="primary">Guardar</button>
     </div>
+    <div id="edKeys" class="muted webOnly">Teclado: ← → otra nota · ↑ ↓ sube o baja (con Ctrl, una octava) · 1 a 6 figura · . puntillo · T tresillo · + ♯ · - ♭ · = ♮ · Intro nota detrás · R silencio · U unir · Supr borrar · Espacio oír · Ctrl+Z deshacer · Ctrl+S guardar. En «Posición», 1 a 7 pone la posición.</div>
   </section>
 
   <!-- Resumen -->
@@ -525,7 +551,7 @@
   </section>
 
   <!-- Acompañamiento -->
-  <section class="panel hidden" id="accPanel">
+  <section class="panel appOnly hidden" id="accPanel">
     <details>
       <summary>🎹 Acompañamiento (más lento sin cambiar el tono)</summary>
       <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px">
@@ -553,6 +579,15 @@
   <p class="muted" id="version" style="margin: 0; text-align: center">Afina · versión de desarrollo</p>
   <p class="muted" style="margin: 0; text-align: center; font-size: 12px">Sonido de violín: VSCO 2 CE y tonejs-instruments (CC BY 3.0). Símbolos: Bravura (OFL). Obras: ediciones de dominio público.</p>
 </main>
+
+<!-- Preguntas de sí o no -->
+<dialog id="ask" aria-labelledby="askText">
+  <p id="askText"></p>
+  <div class="row" style="justify-content: flex-end">
+    <button id="askNo">Cancelar</button>
+    <button id="askYes" class="primary"></button>
+  </div>
+</dialog>
 
 <!-- Ajustes: lo que se elige una vez y vale para todas las piezas -->
 <dialog id="settings" aria-labelledby="setTitle">
@@ -1332,6 +1367,21 @@
   let byEar = false, trail = [], check = null, verified = false; // trail: [momento, cents]; check: lo que enseña la aguja; verified: ya la encontró, solo queda mantenerla
   let wakeLock = null;
 
+  const WEB = 'web' in document.documentElement.dataset; // el editor del ordenador, sin micro ni juego
+
+  // Pregunta de sí o no dentro de la página: donde se publica el editor, confirm() no funciona.
+  function ask(text, yes, no = 'Cancelar') {
+    const box = $('ask');
+    $('askText').textContent = text; $('askYes').textContent = yes; $('askNo').textContent = no;
+    return new Promise((ok) => {
+      box.returnValue = '';
+      box.addEventListener('close', () => ok(box.returnValue === 'yes'), { once: true });
+      box.showModal();
+    });
+  }
+  $('askYes').addEventListener('click', () => $('ask').close('yes'));
+  $('askNo').addEventListener('click', () => $('ask').close());
+
   // ---------- Ajustes guardados ----------
   const store = {
     get(k, d) { try { const v = localStorage.getItem('violin.' + k); return v === null ? d : v; } catch { return d; } },
@@ -1357,10 +1407,15 @@
   $('customNotes').value = store.get('custom', $('customNotes').value);
   $('speakerMusic').checked = store.get('speaker', '0') === '1';
   if ($('song').selectedIndex < 0) $('song').value = 'estrellita';
+  if (WEB) { $('view').value = 'score'; $('scoresBox').open = true; }
   const toggleCustom = () => {
     $('customBox').classList.toggle('hidden', $('song').value !== 'custom');
     const piece = pickedPiece();
     $('delPieceBtn').classList.toggle('hidden', !pieces.includes(piece));
+    $('sendBtn').classList.toggle('hidden', !pieces.includes(piece));
+    $('sendBtn').textContent = WEB ? '💾 Descargar' : '📤 Pasar al ordenador';
+    $('sendAllBtn').classList.toggle('hidden', pieces.length < (pieces.includes(piece) ? 2 : 1));
+    $('sendAllBtn').textContent = `${WEB ? '💾 Descargar' : '📤 Pasar'} todas mis partituras (${pieces.length})`;
     $('oldPiece').classList.toggle('hidden', !piece || !isOld(piece));
     $('noScore').classList.toggle('hidden', !piece || isOld(piece) || !!piece.score || $('view').value !== 'score');
     renderBack();
@@ -1620,7 +1675,7 @@
   });
   $('recDel').addEventListener('click', async () => {
     const rec = pickedRecording();
-    if (!rec || !confirm(`¿Quitar la grabación «${rec.file.name}»?`)) return;
+    if (!rec || !await ask(`¿Quitar la grabación «${rec.file.name}»?`, 'Quitar')) return;
     stopListening();
     await forgetRecording(rec.piece);
     $('recMsg').textContent = '';
@@ -1650,19 +1705,23 @@
   $('metro').addEventListener('change', changeMetro);
 
   // ---------- Añadir y quitar partituras ----------
-  let pending = null;
+  let pending = null, unsaved = false;
+  const unsavedNote = () => (unsaved ? ' ⚠️ Este navegador no la puede guardar: descárgala antes de cerrar la página.' : '');
   // localStorage puede estar lleno: aquí hay que avisar, no callarse como en store.set.
   function savePieces(list) {
-    try { localStorage.setItem('violin.pieces', JSON.stringify(list)); } catch { return false; }
+    try { localStorage.setItem('violin.pieces', JSON.stringify(list)); unsaved = false; } catch {
+      if (!WEB) return false;
+      unsaved = true; // el navegador no deja guardar o está lleno: se sigue en memoria y se avisa
+    }
     pieces = list;
     renderPieces();
     return true;
   }
   function selectSong(v) { stopListening(); $('song').value = v; store.set('song', v); toggleCustom(); }
 
-  function addPiece(name, { text, cues, play, score, back }) {
+  async function addPiece(name, { text, cues, play, score, back }) {
     const id = Date.now();
-    if (pieces.some((p) => p.name === name && p.edited) && !confirm(`Ya has corregido «${name}» en Afina. ¿Cambiarla por la del archivo? Se perderán tus correcciones.`)) return;
+    if (pieces.some((p) => p.name === name && p.edited) && !await ask(`Ya has corregido «${name}» en Afina. ¿Cambiarla por la del archivo? Se perderán tus correcciones.`, 'Cambiarla')) return;
     const old = pieces.some((p) => p.name === name);
     $('partBox').classList.add('hidden');
     pending = null;
@@ -1675,7 +1734,79 @@
     $('importMsg').textContent = `«${name}» ${old ? 'actualizada' : 'añadida'}: ${text.split(' ').filter((t) => t[0] !== '(').length} notas`
       + (text.includes('(') ? ` y ${text.split('(').length - 1} de adorno` : '')
       + (text.includes('+') ? `, ${text.split(' ').filter((t) => t.includes('+')).length} de ellas en dobles cuerdas` : '') + '.'
-      + (cues.length ? ` He quitado las notas del piano de estos compases: ${ranges(cues)}.` : '');
+      + (cues.length ? ` He quitado las notas del piano de estos compases: ${ranges(cues)}.` : '') + unsavedNote();
+  }
+
+  // ----- Pasar partituras de un aparato a otro
+  // Un archivo con las piezas tal como se guardan aquí: no pierde correcciones, posiciones ni las otras partes.
+  const pieceData = ({ name, text, play, score, back, format, edited }) => ({ name, text, play, score, back, format, edited });
+  const downloads = WEB && window.claude?.use ? window.claude.use('downloads').catch(() => null) : null;
+  async function sendPieces(list) {
+    const data = JSON.stringify({ afina: 'partituras', pieces: list.map(pieceData) });
+    const one = list.length === 1 && list[0].name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 80);
+    const name = one ? `Afina - ${one}.json` : 'Partituras de Afina.json';
+    const share = window.Capacitor?.Plugins?.Compartir;
+    try {
+      if (share) { await share.archivo({ name, data }); return; }
+      const saver = await downloads;
+      if (saver) await saver.save({ filename: name, data });
+      else {
+        const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([data], { type: 'application/json' })), download: name });
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      }
+      $('importMsg').textContent = `Descargado «${name}». Pásalo a la tablet y ábrelo en Afina con «Añadir partitura».`;
+    } catch (e) {
+      $('importMsg').textContent = e?.code === 'declined' ? '' : 'No he podido sacar el archivo. Prueba otra vez.';
+    }
+  }
+  $('sendBtn').addEventListener('click', () => sendPieces([pickedPiece()]));
+  $('sendAllBtn').addEventListener('click', () => sendPieces(pieces));
+
+  // Las piezas de un archivo de Afina, o una excepción si no lo es. Lo de score se dibuja como SVG: nada de marcas dentro.
+  function readPieces(text) {
+    const { afina, pieces: list } = JSON.parse(text);
+    if (afina !== 'partituras' || !list.length) throw new Error('afina');
+    const plain = (x) => (typeof x === 'string' ? !/[<>&"']/.test(x) : !x || typeof x !== 'object' || Object.entries(x).every(([k, v]) => plain(k) && plain(v)));
+    const pairs = (x) => Array.isArray(x) && x.every((n) => Array.isArray(n) && n.every(Number.isFinite));
+    const good = (p) => typeof p.name === 'string' && p.name.trim() && typeof p.text === 'string' && buildSong(p.text).notes.length
+      && (!p.play || pairs(p.play)) && plain(p.score) && (!p.score || (p.score.length && p.score.every((b) => b.len > 0 && Array.isArray(b.it))))
+      && (!p.back || (pairs(p.back.notes) && p.back.bars.every(Number.isFinite)));
+    if (!list.every(good)) throw new Error('afina');
+    return [...new Map(list.map((p) => [p.name, pieceData(p)])).values()];
+  }
+  async function importPieces(list) {
+    const same = (a, b) => JSON.stringify(pieceData(a)) === JSON.stringify(pieceData(b));
+    const mine = (p) => pieces.find((x) => x.name === p.name);
+    const equal = list.filter((p) => mine(p) && same(mine(p), p)), clash = list.filter((p) => mine(p) && !same(mine(p), p));
+    const names = (x) => x.slice(0, 6).map((p) => `«${p.name}»`).join(', ') + (x.length > 6 ? '…' : '');
+    const swap = clash.length && await ask(`Ya tienes ${names(clash)}, y en el archivo ${clash.length === 1 ? 'es distinta' : 'son distintas'}. ¿Cambiar ${clash.length === 1 ? 'la tuya' : 'las tuyas'} por ${clash.length === 1 ? 'la' : 'las'} del archivo?`, 'Cambiar', 'Dejar como está') ? clash : [];
+    const added = list.filter((p) => !mine(p));
+    if (!added.length && !swap.length) {
+      if (equal.length) selectSong('p:' + mine(equal[0]).id);
+      $('importMsg').textContent = clash.length ? 'No he cambiado nada.' : `Ya ${list.length === 1 ? 'la tenías igual' : 'las tenías iguales'}: no hay nada que cambiar.`;
+      return;
+    }
+    const before = swap.map(mine), id = Date.now(); // la que cambia conserva su id, y con él su velocidad
+    const now = pieces.map((p) => { const k = before.indexOf(p); return k < 0 ? p : { id: p.id, ...swap[k] }; });
+    if (!savePieces([...now, ...added.map((p, k) => ({ id: id + k, ...p }))])) {
+      $('importMsg').textContent = 'No queda sitio para guardar. Quita alguna partitura que ya no uses.';
+      return;
+    }
+    // Una grabación casada con la partitura de antes hay que casarla otra vez si han cambiado los tiempos.
+    const again = [];
+    for (const old of before) {
+      const p = mine(old);
+      if (old.score?.length !== p.score?.length) { delete chosen['p:' + p.id]; store.set('ranges', JSON.stringify(chosen)); }
+      if (JSON.stringify([old.play, old.back]) === JSON.stringify([p.play, p.back])) continue;
+      const rec = await recordings('readonly', (s) => s.get(p.name)).catch(() => null);
+      await forgetRecording(p.name);
+      if (rec) again.push([p, rec.file]);
+    }
+    for (const [p, file] of again) { selectSong('p:' + p.id); await addRecording(file); }
+    selectSong('p:' + mine(swap[0] || added[0]).id);
+    $('importMsg').textContent = [added.length && `${added.length === 1 ? 'Añadida' : 'Añadidas'} ${names(added)}.`, swap.length && `${swap.length === 1 ? 'Cambiada' : 'Cambiadas'} ${names(swap)}.`]
+      .filter(Boolean).join(' ') + unsavedNote();
   }
 
   $('importBtn').addEventListener('click', () => $('xmlFile').click());
@@ -1685,13 +1816,15 @@
     if (!file) return;
     $('partBox').classList.add('hidden');
     pending = null;
-    let score;
+    let score, list;
     try {
-      score = parseScore(await readScoreFile(file));
+      const text = await readScoreFile(file);
+      if (/^\s*\{/.test(text)) list = readPieces(text); else score = parseScore(text);
     } catch {
-      $('importMsg').textContent = 'No puedo leer ese archivo. Tiene que ser MusicXML (.musicxml, .xml o .mxl).';
+      $('importMsg').textContent = 'No puedo leer ese archivo. Tiene que ser MusicXML (.musicxml, .xml o .mxl) o un archivo sacado de Afina (.json).';
       return;
     }
+    if (list) { importPieces(list); return; }
     const name = score.title || file.name.replace(/\.[^.]+$/, '');
     if (!score.parts.length) { $('importMsg').textContent = 'Esa partitura no tiene notas.'; return; }
     if (score.parts.length === 1) { addPiece(name, score.parts[0]); return; }
@@ -1705,9 +1838,9 @@
     addPiece(`${pending.name} · ${p.name}`, p);
   });
   $('partCancel').addEventListener('click', () => { pending = null; $('partBox').classList.add('hidden'); });
-  $('delPieceBtn').addEventListener('click', () => {
+  $('delPieceBtn').addEventListener('click', async () => {
     const p = pieces.find((x) => 'p:' + x.id === $('song').value);
-    if (!p || !confirm(`¿Quitar «${p.name}» de Afina?`)) return;
+    if (!p || !await ask(`¿Quitar «${p.name}» de Afina?`, 'Quitar')) return;
     savePieces(pieces.filter((x) => x !== p));
     forgetRecording(p.name);
     selectSong('estrellita');
@@ -3490,12 +3623,12 @@
     $('score').scrollTop = 0;
     drawEditor();
   }
-  function editPicked() {
+  async function editPicked() {
     const notes = pickedNotes();
     if (!notes) return;
     const pick = $('song').value, piece = pickedPiece(pick), saved = pickedBars(notes);
     if (!saved) { $('err').textContent = 'Para corregir esta partitura, añádela antes otra vez con «Añadir partitura».'; return; }
-    if (!dropDraft(true)) return;
+    if (!await dropDraft(true)) return;
     const bars = structuredClone(saved);
     if (piece?.play?.length && !bars.some((b) => b.q)) guessTempos(bars, notes, piece.play);
     // Lo que viene con la app no se toca: se guarda una copia.
@@ -3506,8 +3639,8 @@
     editing.msg = 'Toca en la partitura la nota que quieres cambiar.';
     showEditor();
   }
-  function newScore() {
-    if (!dropDraft(true)) return;
+  async function newScore() {
+    if (!await dropDraft(true)) return;
     const bars = Array.from({ length: 8 }, (_, i) => emptyBar(i + 1, 4));
     Object.assign(bars[0], { k: 0, t: [4, 4], q: [[0, LISTEN_BPM]] });
     openEditor({ from: null, name: freeName('Mi partitura'), bars, tab: 'bar' });
@@ -3530,14 +3663,14 @@
     $('song').scrollIntoView({ block: 'center' });
   }
   const badBars = () => editing.bars.filter((b) => Math.abs(barLength(b.seq) - b.len) > 0.04);
-  function saveEditor() {
+  async function saveEditor() {
     const { from, bars } = editing, old = pieces.find((p) => 'p:' + p.id === from);
     if (old && !editing.undo.length && !editing.resumed) { closeEditor(); return; }
     const name = editing.name.trim();
     if (!name) { editTab('piece'); say('Ponle un nombre a la pieza.', true); return; }
     if (pieces.some((p) => p !== old && p.name === name)) { editTab('piece'); say('Ya tienes otra partitura con ese nombre. Ponle otro.', true); return; }
     const bad = badBars();
-    if (bad.length && !confirm(`Hay compases en los que sobra o falta tiempo (${bad.slice(0, 8).map((b) => b.n).join(', ')}${bad.length > 8 ? '…' : ''}). Si falta, se guardará como silencio; si sobra, el compás será más largo. ¿Guardar así?`)) return;
+    if (bad.length && !await ask(`Hay compases en los que sobra o falta tiempo (${bad.slice(0, 8).map((b) => b.n).join(', ')}${bad.length > 8 ? '…' : ''}). Si falta, se guardará como silencio; si sobra, el compás será más largo. ¿Guardar así?`, 'Guardar así')) return;
     const made = fromEdit(structuredClone(bars), old?.score, old?.back);
     if (!made) { say('Todavía no hay ninguna nota.', true); return; }
     const piece = { ...(old || { id: Date.now(), format: PIECE_FORMAT }), back: undefined, name, ...made, edited: true };
@@ -3553,11 +3686,11 @@
     closeEditor();
     selectSong('p:' + piece.id);
     if (recorded) addRecording(recorded); // los compases pueden haberse movido: se casa otra vez
-    $('importMsg').textContent = `«${name}» guardada${old ? '' : ' en «Mis partituras»'}.`;
+    $('importMsg').textContent = `«${name}» guardada${old ? '' : ' en «Mis partituras»'}.${WEB && !unsaved ? ' Para tocarla en la tablet, pulsa «💾 Descargar».' : ''}` + unsavedNote();
   }
-  function quitEditor() {
+  async function quitEditor() {
     if (editing.undo.length || editing.resumed) {
-      if (!confirm('¿Salir sin guardar? Se perderán los cambios.')) return;
+      if (!await ask('¿Salir sin guardar? Se perderán los cambios.', 'Salir sin guardar', 'Seguir aquí')) return;
       dropDraft();
     }
     closeEditor();
@@ -3565,10 +3698,10 @@
 
   // Si Android cierra la app a medias, lo que se estaba editando sigue ahí.
   const readDraft = () => { try { return JSON.parse(store.get('draft', 'null')); } catch { return null; } };
-  // Con ask, pregunta antes de perderlo. Devuelve false si se quiere conservar.
-  function dropDraft(ask) {
-    const draft = ask && readDraft();
-    if (draft && !confirm(`Tienes cambios sin guardar en «${draft.name}». ¿Descartarlos?`)) return false;
+  // Con asking, pregunta antes de perderlo. Devuelve false si se quiere conservar.
+  async function dropDraft(asking) {
+    const draft = asking && readDraft();
+    if (draft && !await ask(`Tienes cambios sin guardar en «${draft.name}». ¿Descartarlos?`, 'Descartarlos')) return false;
     try { localStorage.removeItem('violin.draft'); } catch {}
     renderDraft();
     return true;
@@ -4151,6 +4284,38 @@
   $('edBpm').addEventListener('change', () => setTempo(Math.round(+$('edBpm').value)));
   onTap('edUndo', () => travel(true)); onTap('edRedo', () => travel(false));
   onTap('edPlay', startPreview); onTap('edQuit', quitEditor); onTap('edSave', saveEditor);
+
+  // Con teclado: cada tecla pulsa su botón, así que vale solo cuando el botón vale.
+  const KEYS_ED = { ArrowLeft: 'edPrev', ArrowRight: 'edNext', ArrowUp: 'edUp', ArrowDown: 'edDown', Enter: 'edAfter', Delete: 'edDel', Backspace: 'edDel',
+    '.': 'edPoint', ',': 'edPoint', t: 'edThree', r: 'edRest', 0: 'edRest', u: 'edTie', ' ': 'edPlay' };
+  document.addEventListener('keydown', (e) => {
+    if (!editing || document.querySelector('dialog[open]') || e.altKey) return;
+    const ctrl = e.ctrlKey || e.metaKey, key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    let el = null, octave = 0;
+    if (ctrl) {
+      if (key === 's') { if (document.activeElement === $('edName') || document.activeElement === $('edBpm')) document.activeElement.blur(); el = $('edSave'); }
+      else if (e.target.matches('input, select')) return;
+      else if (key === 'z') el = $(e.shiftKey ? 'edRedo' : 'edUndo');
+      else if (key === 'y') el = $('edRedo');
+      else if (key === 'ArrowUp' || key === 'ArrowDown') octave = key === 'ArrowUp' ? 7 : -7;
+      else return;
+    } else {
+      if (e.target.matches('input, select')) return;
+      if ((key === ' ' || key === 'Enter') && e.target.matches('button:focus-visible')) return; // el botón que se ha elegido con el tabulador
+      const { tab } = editing, note = tab === 'note', q = (x) => document.querySelector(`#editor ${x}`);
+      if (tab === 'hand' && /^[1-7]$/.test(key)) el = q(`[data-hand="${key}"]`);
+      else if (note && /^[1-6]$/.test(key)) el = q(`[data-y="${[4, 2, 1, 0.5, 0.25, 0.125][key - 1]}"]`);
+      else if (note && '+#-='.includes(key)) el = q(`[data-alter="${{ '+': 1, '#': 1, '-': -1, '=': 0 }[key]}"]`);
+      else if (KEYS_ED[key] && (note || ['edPrev', 'edNext', 'edPlay'].includes(KEYS_ED[key]))) el = $(KEYS_ED[key]);
+      else return;
+    }
+    e.preventDefault();
+    if (octave) {
+      const pitch = itemAt(editing.sel).p?.[editing.sel[2]];
+      if (pitch && editing.tab === 'note') setPitch(pitch[0] + octave, pitch[1]);
+    } else el.click();
+  });
+  ['edKey', 'edTime'].forEach((id) => $(id).addEventListener('change', () => $(id).blur())); // que las flechas vuelvan a la partitura
 
   // Señala la nota que toca y deja su renglón a la vista.
   function pointScore() {
@@ -4943,6 +5108,8 @@
   $('setClose').addEventListener('click', () => settings.close());
   settings.addEventListener('close', () => { if (past.state?.settings) past.back(); });
   addEventListener('popstate', () => settings.close());
+
+  if (WEB) leaveTuner();
 
   // ---------- Acompañamiento ----------
   const acc = $('acc');
