@@ -1307,6 +1307,53 @@
     return (p + (a - c) / (2 * (a - 2 * b + c))) * bin;
   }
 
+  // ---------- Vibrato y trinos ----------
+  // El vibrato sube y baja alrededor de la nota y el trino la alterna con la de arriba. Medidos a cada
+  // instante parecen desafinados, así que se busca ese vaivén y se da por buena su nota: el centro
+  // del vibrato o la nota de abajo del trino. Si no hay vaivén, no cambia nada.
+  const SWING_MS = [500, 1000]; // cuánto se mira hacia atrás: primero poco, para no mezclar con la nota anterior
+  const SWING_RUN_MS = 300;     // cada subida o bajada dura menos que esto; más lento es buscar la nota
+  const SWING_RUNS = 4;         // idas y vueltas seguidas que hacen falta
+  const SWING_MIN = 0.12, VIBRATO_MAX = 1.3, TRILL_MIN = 0.7, TRILL_MAX = 2.6; // de abajo arriba, en semitonos
+
+  const SWING_GAP_MS = 150;     // en un trino, al cambiar de nota hay un instante que no se entiende: no es un silencio
+
+  // samples: [momento, nota en semitonos]. Devuelve { kind, midi } o null. Un vaivén de un semitono
+  // puede ser las dos cosas: se elige la que más se acerca a la nota pedida.
+  function findSwing(samples, target) {
+    if (samples.length < 6) return null;
+    const mid = median(samples.map(([, m]) => m));
+    const s = samples.filter(([, m]) => Math.abs(m - mid) <= TRILL_MAX);
+    const sorted = s.map(([, m]) => m).sort((a, b) => a - b), pct = (q) => sorted[Math.round((sorted.length - 1) * q)];
+    const lo = pct(0.1), hi = pct(0.9), range = hi - lo;
+    if (range < SWING_MIN || range > TRILL_MAX) return null;
+    const runs = [];
+    s.forEach(([t, m]) => {
+      const x = (m - lo) / range, side = x > 0.7 ? 1 : x < 0.3 ? -1 : 0, last = runs[runs.length - 1];
+      if (side && side !== last?.side) runs.push({ side, from: t, all: [m] });
+      else if (last) last.all.push(m);
+    });
+    let end = samples[samples.length - 1][0], k = runs.length;
+    while (k > 0 && end - runs[k - 1].from <= SWING_RUN_MS) end = runs[--k].from;
+    const swing = runs.slice(k).slice(-6);
+    if (swing.length < SWING_RUNS) return null;
+    const ends = (side) => swing.filter((x) => x.side === side).map((x) => (side > 0 ? Math.max(...x.all) : Math.min(...x.all)));
+    const found = [];
+    if (range <= VIBRATO_MAX) found.push({ kind: 'vibrato', midi: (median(ends(1)) + median(ends(-1))) / 2 });
+    if (range >= TRILL_MIN) found.push({ kind: 'trino', midi: median(swing.flatMap((x) => x.all).filter((m) => m < lo + range * 0.3)) });
+    return found.sort((a, b) => Math.abs(a.midi - target) - Math.abs(b.midi - target))[0];
+  }
+
+  // Lo mismo con lo último que ha sonado.
+  function lastSwing(samples, target) {
+    const now = samples.length ? samples[samples.length - 1][0] : 0;
+    for (const ms of SWING_MS) {
+      const swing = findSwing(samples.filter(([t]) => now - t <= ms), target);
+      if (swing) return swing;
+    }
+    return null;
+  }
+
   // ---------- Detección de cambios de arco ----------
   // Al cambiar de arco el volumen casi no baja (la cuerda y la sala siguen sonando),
   // pero los agudos caen de golpe unos 50 ms. Se busca esa caída y su recuperación
@@ -1387,6 +1434,8 @@
   let passMs = 0;
   let ignoreUntil = 0, noteStart = 0, history = [], stats = [];
   let byEar = false, trail = [], check = null, verified = false; // trail: [momento, cents]; check: lo que enseña la aguja; verified: ya la encontró, solo queda mantenerla
+  let swingAt = -Infinity; // cuándo se vio el último vaivén
+  let heardLately = []; // [momento, nota en semitonos] del último segundo, para el vibrato y los trinos
   let wakeLock = null;
 
   const WEB = 'web' in document.documentElement.dataset; // el editor del ordenador, sin micro ni juego
@@ -2640,7 +2689,7 @@
 
   function reset() {
     stats = [];
-    song.forEach((n) => { n.readings = []; n.time = null; n.skipped = false; n.checks = 0; n.firstTry = false; }); // sin tiempo = sin tocar
+    song.forEach((n) => { n.readings = []; n.time = null; n.skipped = false; n.checks = 0; n.firstTry = n.trilled = false; }); // sin tiempo = sin tocar
     goTo(0);
   }
 
@@ -4501,7 +4550,7 @@
     $('road').appendChild(line);
 
     const windows = noteWindows(song, road);
-    song.forEach((n, i) => { n.result = null; n.window = windows[i]; n.hitMs = n.wrongMs = 0; n.readings = []; });
+    song.forEach((n, i) => { n.result = null; n.window = windows[i]; n.hitMs = n.wrongMs = 0; n.readings = []; n.heard = []; n.swing = null; n.span = [road.starts[i], road.ends[i]]; });
     const rec = part.back?.rec, beat = rec?.beat || 60000 / LISTEN_BPM, last = Math.max(...road.ends);
     const beats = (part.beats || Array.from({ length: COUNT_IN }, (_, i) => ({ at: (i - COUNT_IN) * beat, len: beat, strong: !i, meter: null })))
       .map((b) => ({ ...b, at: b.at / speed, len: b.len / speed }));
@@ -4572,7 +4621,7 @@
     road.starts = road.starts.map((x) => x * f); road.ends = road.ends.map((x) => x * f);
     road.items.forEach((it) => { it.at *= f; it.end *= f; });
     road.longest *= f; road.scale /= f; road.pos *= f;
-    noteWindows(song, road).forEach((w, i) => { if (!song[i].result) song[i].window = w; });
+    noteWindows(song, road).forEach((w, i) => { if (!song[i].result) Object.assign(song[i], { window: w, span: [road.starts[i], road.ends[i]], heard: [], swing: null }); });
     if (concert.rec) {
       Object.assign(concert.rec, { speed, at: concert.rec.at * f });
       concert.rec.audio.playbackRate = speed;
@@ -4710,6 +4759,10 @@
       const want = midiToFreq(n.midi, ref);
       const f = n.all.length > 1 ? findPitch(spectrum, ctx.sampleRate, want) : single;
       const cents = f ? 1200 * Math.log2(f / want) : 0;
+      // Solo dentro de la propia nota: así las notas rápidas de alrededor no parecen un trino.
+      if (f && t >= n.span[0] && t <= n.span[1]) n.heard.push([t, freqToMidi(f, ref), dt]);
+      const swing = n === song[idx] && f ? lastSwing(n.heard, n.midi) : null;
+      const swingCents = swing ? (swing.midi - n.midi) * 100 : Infinity;
       if (f && Math.abs(cents) <= SAME_NOTE_CENTS) {
         n.hitMs += dt;
         n.readings.push(cents);
@@ -4720,14 +4773,34 @@
         n.wrongMs += dt;
         if (n === song[idx]) state = 'wrong';
       }
+      if (Math.abs(swingCents) <= SAME_NOTE_CENTS) {
+        state = liveOf(swingCents);
+        n.swing = { at: t, state };
+      } else if (n === song[idx] && !f && n.swing && t - n.swing.at < SWING_GAP_MS) state = n.swing.state;
+      if (n === song[idx] && (n.swing?.at === t || (!f && state))) { if (state === 'ok') hits.add(n); else hits.delete(n); }
     });
     setLive(state);
     road.items.forEach((it) => { if (it.el && it.lab && !it.hand && !song[it.i].result) it.el.classList.toggle('hit', hits.has(song[it.i])); });
   }
 
+  // Lo que se ha oído durante toda la nota, si la mayor parte era vibrato o trino.
+  function wholeSwing(n) {
+    const cents = [];
+    let ms = 0;
+    n.heard.forEach(([t, , dt], i) => {
+      const swing = findSwing(n.heard.slice(0, i + 1).filter(([at]) => t - at <= SWING_MS[1]), n.midi);
+      const c = swing ? (swing.midi - n.midi) * 100 : Infinity;
+      if (Math.abs(c) <= SAME_NOTE_CENTS) { cents.push(c); ms = n.heard.slice(0, i + 1).reduce((a, x) => a + x[2], 0); }
+    });
+    return cents.length >= n.heard.length / 3 ? { ms, cents } : null;
+  }
+
   function judge(i) {
     const n = song[i];
     if (!n.window) return;
+    // Con vibrato o trino cuenta todo lo que ha sonado, y se mira la nota de verdad.
+    const swing = wholeSwing(n);
+    if (swing) { n.hitMs = Math.max(n.hitMs, swing.ms); n.readings = swing.cents; }
     if (n.hitMs >= n.window.need) {
       const cents = median(n.readings);
       n.result = Math.abs(cents) <= tol ? 'good' : cents < 0 ? 'low' : 'high';
@@ -4869,7 +4942,7 @@
     const gone = performance.now() - was.at;
     noteStart += gone;
     if (foundAt !== null) foundAt += gone;
-    history = []; needReattack = false; wrongSince = null; quietSince = null;
+    history = []; heardLately = []; swingAt = -Infinity; needReattack = false; wrongSince = null; quietSince = null;
     resetBow();
     setHint(byEar && !verified ? EAR_HINT : `Seguimos: toca ${song[idx].name}`, null);
     loop();
@@ -4899,7 +4972,7 @@
     concert.clickOut.connect(ctx.destination);
     setClicks(from - 5);
     // La nota que se quedó a medias se escucha entera otra vez.
-    song.forEach((n) => { if (n.window && !n.result) { n.hitMs = n.wrongMs = 0; n.readings = []; } });
+    song.forEach((n) => { if (n.window && !n.result) { n.hitMs = n.wrongMs = 0; n.readings = []; n.heard = []; n.swing = null; } });
     if (rec && !rec.audio.ended) {
       const want = rec.from + ((from - rec.at) * rec.speed) / 1000, start = Math.max(rec.start, want);
       Object.assign(rec, { from: start, at: from + ((start - want) * 1000) / rec.speed, asked: 0, on: false });
@@ -5014,7 +5087,14 @@
       history.push(freq);
       if (history.length > 5) history.shift();
     }
-    const f = heard ? median(history) : 0;
+    let f = heard ? median(history) : 0, swing = null;
+    if (heard) {
+      if (heardLately.length && now - heardLately[heardLately.length - 1][0] > SWING_RUN_MS) heardLately = [];
+      heardLately.push([now, freqToMidi(freq, ref)]);
+      while (now - heardLately[0][0] > SWING_MS[1]) heardLately.shift();
+      if (!target.ornament) swing = lastSwing(heardLately, target.midi);
+      if (swing) { f = midiToFreq(swing.midi, ref); swingAt = now; } else swingAt = -Infinity;
+    }
     const midi = heard ? freqToMidi(f, ref) : 0;
 
     if (check) { watchCheck(now, heard, heard ? 1200 * Math.log2(f / midiToFreq(target.midi, ref)) : 0); return; }
@@ -5045,6 +5125,7 @@
       needReattack = false;
     }
 
+    if (!heard && now - swingAt < SWING_GAP_MS) return;
     if (!heard) {
       missHold(now, true);
       if (trail.length && now - trail[trail.length - 1][0] > GRACE_MS) clearHold();
@@ -5059,7 +5140,7 @@
     const detName = NAMES12[((Math.round(midi) % 12) + 12) % 12];
     // «De oído», los hercios también darían la pista
     if (byEar && !verified && !target.ornament) $('curDetected').innerHTML = '&nbsp;';
-    else $('curDetected').textContent = `Oigo ${detName} · ${f.toFixed(1)} Hz`;
+    else $('curDetected').textContent = `Oigo ${detName} · ${swing ? swing.kind : f.toFixed(1) + ' Hz'}`;
 
     // La nota anterior sigue sonando: todavía no ha empezado la nueva, no es un error
     if (prevMidi !== null && prevMidi !== target.midi && !bowSinceNote &&
@@ -5079,13 +5160,14 @@
     }
 
     wrongSince = null;
+    if (swing?.kind === 'trino' && !byEar && !target.trilled) { target.trilled = true; target.readings = []; } // fuera lo medido en la nota de arriba
     if (!byEar || target.ornament) target.readings.push(cents); // de oído solo cuenta la primera comprobación
     const c = Math.max(-50, Math.min(50, cents));
     $('needle').style.left = (50 + c) + '%';
     setLive(liveOf(cents));
 
     if (Math.abs(cents) <= tol) {
-      if (lastInTune !== null) heldMs += dt;
+      if (lastInTune !== null) heldMs += swing ? Math.min(now - lastInTune, SWING_GAP_MS) : dt;
       lastInTune = now; offSince = null;
       foundAt ??= now;
       const p = Math.min(1, heldMs / (target.ornament ? ORNAMENT_MS : countFrom * STEP_MS));
