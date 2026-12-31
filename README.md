@@ -54,7 +54,7 @@ Una partitura importada se corrige sobre sí misma. Las obras y ejemplos que vie
 
 ### Editar en el ordenador y pasar partituras
 
-`node herramientas/hacer_web.js` saca de `www/` el editor para el ordenador y lo deja en `web/`: es la misma página con `<html data-web>`, que esconde el micro y el juego (`appOnly`), pone lo suyo (`webOnly`) y añade teclado. Está publicado como página privada de Bea en claude.ai; cuando cambie el editor hay que volver a publicarlo.
+`node herramientas/hacer_web.js` saca de `www/` el editor para el ordenador y lo deja en `web/`: es la misma página con `<html data-web>`, que esconde el micro y el juego (`appOnly`), pone lo suyo (`webOnly`) y añade teclado. `.github/workflows/web.yml` lo publica en GitHub Pages cada vez que cambia `www/` en `main`. Lo puede abrir cualquiera que tenga el enlace (lleva `noindex`, para que no salga en los buscadores), pero las partituras de cada uno se quedan en su navegador.
 
 «📤 Pasar al ordenador» en la app (menú «Compartir» de Android, `CompartirPlugin.java`) y «💾 Descargar» en la web sacan un `.json` con las piezas tal como se guardan, así que no se pierden correcciones, posiciones ni las otras partes. Se abre en el otro lado con «Añadir partitura». Si ya hay una con el mismo nombre y es distinta, pregunta antes de cambiarla. Las grabaciones del acompañamiento no van en el archivo: se quedan donde estaban y, si cambian los tiempos, se casan otra vez solas.
 

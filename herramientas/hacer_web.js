@@ -17,6 +17,7 @@ const put = (from, to) => {
 };
 put('<html lang="es">', '<html lang="es" data-web>');
 put('<title>Afina</title>', `<title>Editor de partituras de Afina</title>
+<meta name="robots" content="noindex">
 <meta name="claude:search" content="Editor de partituras de violín en español. Se añade un MusicXML o un archivo sacado de la app Afina, se corrigen notas, ritmo, compases y posición de la mano sobre el pentagrama, con ratón o teclado, se escucha y se descarga. Fondo azul noche con botones violeta. También: editor de música, notación musical, corregir partituras.">`);
-put('Afina · versión de desarrollo', 'Afina · editor para el ordenador');
+put('Afina · versión de desarrollo', 'Afina · editor web');
 fs.writeFileSync(path.join(out, 'index.html'), html);

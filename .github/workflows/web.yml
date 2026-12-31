@@ -1,0 +1,33 @@
+name: Publicar el editor web
+
+# Publica en GitHub Pages el editor de partituras (herramientas/hacer_web.js).
+# En Settings > Pages, «Source» tiene que ser «GitHub Actions».
+on:
+  push:
+    branches: [main]
+    paths: ['www/**', 'herramientas/hacer_web.js', '.github/workflows/web.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: web
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: node herramientas/hacer_web.js
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web
+      - id: pages
+        uses: actions/deploy-pages@v5
