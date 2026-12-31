@@ -288,6 +288,26 @@ def sitio_de(nota):
     return None
 
 
+def quitar_octavas_de_clave(raiz):
+    """homr toma a veces por un 8 el número de compás que hay sobre la clave, y sube la línea entera una octava.
+
+    El violín no usa claves con 8: se quita y las notas vuelven a su sitio.
+    """
+    for parte in raiz.iter("part"):
+        octavas = {}
+        for compas in parte.findall("measure"):
+            for el in compas:
+                if el.tag == "attributes":
+                    for clave in el.findall("clef"):
+                        cambio = clave.find("clef-octave-change")
+                        octavas[clave.get("number", "1")] = 0 if cambio is None else int(cambio.text)
+                        if cambio is not None:
+                            clave.remove(cambio)
+                elif el.tag == "note" and el.find("pitch") is not None:
+                    octava = el.find("pitch/octave")
+                    octava.text = str(int(octava.text) - octavas.get(el.findtext("staff", "1"), 0))
+
+
 def linea_de(nota):
     return int(nota.findtext("pitch/octave")) * 7 + "CDEFGAB".index(nota.findtext("pitch/step"))
 
@@ -459,7 +479,10 @@ def poner_dedos(grupos, imagen, pentagramas):
         cerca = []
         # Si está mucho más cerca del pentagrama de arriba que de la nota, es la digitación de abajo de aquel.
         encima = max((abajo for p1, p2, _, abajo in pentagramas if p1 <= x <= p2 and abajo < y + 0.5 * espacio), default=float("-inf"))
-        for i, (_, nx, ny, _) in enumerate(grupos):
+        for i, (notas, nx, ny, _) in enumerate(grupos):
+            # Pegado a una notita de adorno solo está su palo tachado, que parece un 1.
+            if notas[0].find("grace") is not None and ny - y < 2.2 * espacio:
+                continue
             izquierda, derecha, arriba, abajo = pentagrama_de(nx, ny, pentagramas)
             # Encima de la nota y del pentagrama (o casi), sin otro pentagrama en medio.
             if abs(nx - x) < 0.9 * espacio and 0.8 * espacio < ny - y < 10 * espacio and y < arriba + 0.6 * espacio \
@@ -742,6 +765,7 @@ def leer_pieza(nombre, salida, hojas, registro, colores=None):
                 print("NO SE HA PODIDO LEER")
                 continue
             tiempos = last_time_signatures(raiz)
+            quitar_octavas_de_clave(raiz)
             pagina["piano"] = marcar_piano(raiz, cabezas)
             with contextlib.redirect_stderr(registro):
                 grupos = notas_de(raiz, cabezas, pentagramas) if pentagramas else []

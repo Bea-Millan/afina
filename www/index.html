@@ -797,6 +797,22 @@
   // it.ff = [[línea, dedo, cuerda o NaN, midi], …]; bar.hh = [[negra, posición], …], de textos como «3ª pos.».
   function readHands(bars) {
     const some = bars.some((b) => b.hh || b.it.some((it) => it.ff));
+    // Una cuerda al aire escrita se aprovecha para volver a primera: si el siguiente dedo escrito ya no cuadra
+    // con donde estaba la mano y hasta él se llega a todo en primera.
+    const all = bars.flatMap((b) => b.it);
+    const goesHome = new Set();
+    if (some) all.forEach((it, i) => {
+      if (it.c || it.ff?.length !== 1 || it.ff[0][1] !== 0) return;
+      const j = all.findIndex((x, k) => k > i && !x.c && x.ff?.some(([, f]) => f > 0));
+      if (j < 0 || all.slice(i, j).some((x) => x.p.some(([l]) => l - OPEN_LINES[3] > 4))) return;
+      goesHome.add(it);
+      it.nextHands = all[j].ff.flatMap(([l, f]) => (f > 0 ? OPEN_LINES.map((o) => l - o - f + 1) : []));
+    });
+    const numbered = new Set(all.filter((it) => it.ff));
+    const stepsDown = (it) => {
+      const next = all[all.indexOf(it) + 1];
+      return !!next && !numbered.has(next) && next.p.length === 1 && next.p[0][0] === it.p[0][0] - 1;
+    };
     let now = 1, fixed = false; // fixed: lo dice un texto, así que no se corrige aunque una nota no llegue
     bars.forEach((bar) => {
       const said = bar.hh || [];
@@ -807,9 +823,15 @@
         if (!some) return;
         while (said.length && said[0][0] <= it.a + 0.01) { now = said.shift()[1]; fixed = true; }
         const lines = it.p.map(([l]) => l);
+        if (goesHome.has(it)) {
+          if (!fixed && !it.nextHands.includes(now)) now = 1;
+          delete it.nextHands;
+        }
         const spots = marks.filter(([, f]) => f > 0).flatMap(([l, f, string, midi]) => OPEN_LINES.flatMap((o, s) => {
           if (string >= 1 && string <= 4 && s !== 4 - string) return [];
-          if (now === 1 && f === 4 && midi - STRINGS[s].midi === 8) return [1]; // cuarto dedo estirado en primera
+          // Cuarto dedo estirado en primera. En las demás cuerdas, si la nota de abajo viene detrás sin número, no se
+          // ha estirado: ha cambiado de posición y sigue bajando por la misma cuerda (Fa5 con 4, Mi5, Re5).
+          if (now === 1 && f === 4 && midi - STRINGS[s].midi === 8 && (s === 3 || !stepsDown(it))) return [1];
           const h = l - o - f + 1;
           return h >= 1 && h <= MAX_HAND ? [h] : [];
         }));
