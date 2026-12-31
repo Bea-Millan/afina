@@ -132,6 +132,11 @@
   #metro { flex: 1; min-width: 0; }
   #speedMsg { margin: 8px 0 0; font-size: 14px; }
   .nowLine { position: absolute; left: 0; right: 0; height: 3px; margin-bottom: -1px; background: #fff; z-index: 1; }
+  /* Con metrónomo: dónde cae cada pulso. La raya cruza las cuatro cuerdas y la nota que empieza ahí lleva la base blanca. */
+  .beatLine { position: absolute; top: 0; left: var(--hand); right: 0; background: rgba(255,255,255,.4); }
+  .beatLine.strong { background: rgba(255,255,255,.85); }
+  .chip.beat::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 5px; border-radius: 0 0 10px 10px; background: #fff; }
+  .chip.beat.strong::after { height: 9px; }
   .chip.hit { opacity: 1; box-shadow: inset 0 0 0 4px #fff, 0 0 14px 2px #fff; }
   .chip.judged { opacity: 1; box-shadow: none; }
   .chip.judged.good { background: var(--ok) !important; }
@@ -155,6 +160,10 @@
   #score .high { color: #1D4ED8; }
   #score .other, #score .missed { color: #6B7280; }
   #score .mark { font: 700 13px system-ui, sans-serif; text-anchor: middle; }
+  #scoreBeats rect { fill: #A99BFF; opacity: .4; }
+  #scoreBeats .strong { fill: #7C5CFF; opacity: .55; }
+  #scoreBeats .under { fill: none; stroke: #7C5CFF; stroke-width: 4; opacity: 1; } /* la nota que suena: que su color no se mezcle */
+  #scoreBeats line { stroke: #7C5CFF; stroke-width: 2; stroke-dasharray: 3 4; opacity: .7; }
   #scoreNow { fill: #FFC928; opacity: .55; }
   #scoreSign { font: 800 20px system-ui, sans-serif; text-anchor: middle; }
 
@@ -2938,9 +2947,12 @@
 
   function makeItem(it) {
     const el = document.createElement('div');
-    const h = Math.max(10, (it.end - it.at) * road.scale - 3);
+    const h = it.pulse ? it.strong ? 4 : 2 : Math.max(10, (it.end - it.at) * road.scale - 3);
     el.style.height = h + 'px';
-    if (it.rest) {
+    if (it.pulse) {
+      el.className = `beatLine${it.strong ? ' strong' : ''}`;
+      it.el = el;
+    } else if (it.rest) {
       el.className = 'rest';
       if (h >= 20) el.textContent = 'silencio';
     } else if (it.hand) {
@@ -2970,7 +2982,7 @@
       lab.append(f, n);
       el.appendChild(lab);
       it.lab = lab; it.slack = h - labH;
-      it.el = el; markItem(it);
+      it.el = el; markItem(it); beatChip(it);
     }
     it.h = h;
     $('road').appendChild(el);
@@ -3186,11 +3198,12 @@
       y += l.height + 10;
     });
     $('scorePage').innerHTML = `<svg width="${width}" height="${Math.ceil(y)}" fill="currentColor" stroke="none">
-      <g id="scorePicked"></g><rect id="scoreNow" rx="6" width="0" height="0"/>${html}<text id="scoreSign"/><line id="scoreHead" visibility="hidden"/></svg>`;
+      <g id="scorePicked"></g><g id="scoreBeats"></g><rect id="scoreNow" rx="6" width="0" height="0"/>${html}<text id="scoreSign"/><line id="scoreHead" visibility="hidden"/></svg>`;
     const notes = [];
     $('scorePage').querySelectorAll('[data-i]').forEach((el) => (notes[el.dataset.i] ??= []).push(el));
     score = { bars, width, spots, paths, lines, notes, boxes, hits, line: -1 };
     song.forEach((n, i) => { if (n.result) markScore(i); });
+    if (concert) showBeats();
     if (song[idx]) pointScore();
   }
 
@@ -4399,6 +4412,7 @@
   function pointScore() {
     if (!score?.spots[idx]) return;
     markNow(score.spots[idx]);
+    if (concert) beatUnder();
     if (!listening && !concert) song.forEach((n, i) => score.notes[i]?.forEach((el) => el.classList.toggle('good', i < idx && n.time !== null && !n.skipped)));
     const k = score.spots[idx].line;
     showLine(k, lostLine(k));
@@ -4435,17 +4449,24 @@
   // Si la partitura no está donde debe y nadie la está moviendo.
   const lostLine = (k) => !scrollRaf && performance.now() - touchedAt > TOUCH_MS && Math.abs($('score').scrollTop - lineTop(k)) > 2;
 
+  // En qué sitio de la partitura se está en el momento ms, mientras dura la nota i: { x, here }, con here = el trozo de paths.
+  function headAt(i, ms) {
+    const path = score.paths[i];
+    if (!score.spots[i] || !path?.length) return null;
+    const from = road.starts[i], to = road.starts[i + 1] ?? road.ends[i];
+    const d = path.long * Math.max(0, Math.min(1, (ms - from) / Math.max(1, to - from)));
+    const k = Math.max(0, path.findLastIndex((p) => p.d <= d + 1e-6)), here = path[k];
+    const next = path[k + 1] ?? score.spots[i + 1], until = path[k + 1]?.d ?? path.long;
+    const goal = next && next.line === here.line ? next.x : score.lines[here.line].end;
+    return { x: here.x + (goal - here.x) * Math.max(0, Math.min(1, (d - here.d) / Math.max(0.001, until - here.d))), here };
+  }
+
   // Con reloj (al escuchar y en el concierto), una raya avanza entre nota y nota, también por las notas
   // ligadas y los silencios: si siguen en otro renglón, se pasa a él.
   function moveScoreHead(ms) {
-    const at = score.spots[idx], path = score.paths[idx];
-    if (!at || !path?.length) return;
-    const from = road.starts[idx], to = road.starts[idx + 1] ?? road.ends[idx];
-    const d = path.long * Math.max(0, Math.min(1, (ms - from) / Math.max(1, to - from)));
-    const k = Math.max(0, path.findLastIndex((p) => p.d <= d + 1e-6)), here = path[k];
-    const next = path[k + 1] ?? score.spots[idx + 1], until = path[k + 1]?.d ?? path.long;
-    const goal = next && next.line === here.line ? next.x : score.lines[here.line].end;
-    const x = here.x + (goal - here.x) * Math.max(0, Math.min(1, (d - here.d) / Math.max(0.001, until - here.d)));
+    const at = score.spots[idx], spot = headAt(idx, ms);
+    if (!spot) return;
+    const { x, here } = spot;
     const head = $('scoreHead'), row = score.lines[here.line];
     const [top, height] = here.line === at.line ? [at.top, at.height] : here.tie ? [here.top, here.height] : [row.y, row.height];
     head.setAttribute('visibility', 'visible');
@@ -4581,6 +4602,7 @@
       concert.others = part.back.others;
       playOthers();
     }
+    showBeats();
     idx = 0; prevMidi = null; lastFrame = 0;
     renderNote();
     scrollTo(0, 0);
@@ -4637,9 +4659,55 @@
     changeMetro();
   }
 
+  // Con metrónomo, señala dónde cae cada pulso (no sus partes): en la nota que empieza ahí o, si cae a mitad
+  // de una nota larga o en un silencio, con una raya en su sitio.
+  function showBeats() {
+    const { beats, speed, last } = concert, near = Math.max(15, 4 / speed); // los tiempos están redondeados a 1 ms de la partitura
+    const pulses = [];
+    let i = 0;
+    if (metroLevel()) {
+      beats.filter((b) => b.meter && b.at >= -near && b.at < last - 5).forEach((b) => {
+        while (i + 1 < song.length && road.starts[i + 1] <= b.at + near) i++;
+        let on = Math.abs(road.starts[i] - b.at) <= near ? i : -1;
+        // Las notitas de adorno van en el pulso, pero la nota que se marca es la suya.
+        while (on >= 0 && song[on].ornament && on + 1 < song.length) on++;
+        pulses.push({ at: b.at, strong: b.strong, i, on });
+      });
+    }
+    concert.marked = new Map(pulses.filter((p) => p.on >= 0).map((p) => [p.on, p.strong ? 'strong' : 'beat']));
+    road.items.forEach((it) => { if (it.pulse) it.el?.remove(); });
+    road.items = [...road.items.filter((it) => !it.pulse), ...pulses.map(({ at, strong }) => ({ at, end: at, pulse: true, strong }))].sort((a, b) => a.at - b.at);
+    road.items.forEach(beatChip);
+    if (!score) return;
+    $('scoreBeats').innerHTML = pulses.map(({ at, strong, i, on }) => {
+      const cls = strong ? ' class="strong"' : '';
+      if (on >= 0 && score.spots[on]) {
+        const { x, top, height, w } = score.spots[on];
+        return `<rect data-n="${on}"${cls} x="${(x - w / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${height.toFixed(1)}" rx="6"/>`;
+      }
+      const spot = headAt(i, at);
+      if (!spot) return '';
+      const row = score.lines[spot.here.line], same = score.spots[i].line === spot.here.line ? score.spots[i] : spot.here.tie ? spot.here : { top: row.y, height: row.height };
+      return `<line x1="${spot.x.toFixed(1)}" x2="${spot.x.toFixed(1)}" y1="${same.top.toFixed(1)}" y2="${(same.top + same.height).toFixed(1)}"/>`;
+    }).join('');
+    beatUnder();
+  }
+  function beatUnder() {
+    $('scoreBeats')?.querySelector('.under')?.classList.remove('under');
+    $('scoreBeats')?.querySelector(`[data-n="${idx}"]`)?.classList.add('under');
+  }
+  function beatChip(it) {
+    if (!it.el || !it.lab || it.hand) return;
+    const mark = concert?.marked?.get(it.i);
+    it.el.classList.toggle('beat', !!mark);
+    it.el.classList.toggle('strong', mark === 'strong');
+  }
+
   // Los golpes que faltan, con lo elegido ahora en «Metrónomo». Los ya programados no se repiten.
   function changeMetro() {
-    if (!concert || paused) return; // en pausa, al seguir
+    if (!concert) return;
+    showBeats();
+    if (paused) return; // en pausa, los golpes se ponen al seguir
     setClicks(Math.max(concert.clicked + 40, performance.now() - concert.t0));
   }
   function setClicks(after) {
