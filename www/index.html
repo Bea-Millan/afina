@@ -162,7 +162,8 @@
   #conStars { font-size: 40px; line-height: 1; color: var(--mi); letter-spacing: 4px; }
 
   /* La partitura en pentagrama */
-  #score { position: relative; height: 340px; overflow-y: auto; background: #FBFAF4; color: #1A1C2B; border-radius: 10px; }
+  /* overflow-anchor: al vaciarse el signo ✓ ↑ ↓ de la nota, Chrome perdía su referencia y mandaba la partitura al principio */
+  #score { overflow-anchor: none; position: relative; height: 340px; overflow-y: auto; background: #FBFAF4; color: #1A1C2B; border-radius: 10px; }
   .listening #score { height: max(312px, calc(100vh - 290px)); }
   #score svg { display: block; }
   .playing #scorePage { padding-bottom: 90vh; } /* para que también el último renglón pueda subir arriba */
@@ -232,6 +233,7 @@
   .inConcert main > :not(#game, #lanesPanel) { display: none !important; }
   .inConcert #game { flex: none; padding: 8px 14px; }
   .inConcert #current { min-height: 84px; }
+  @media (orientation: portrait) { .inConcert #current { min-height: 120px; } } /* con la partitura debajo: que quepan dos líneas y no se mueva de una nota a otra */
   .inConcert #lanesPanel { flex: 1 0 230px; min-height: 0; padding: 8px; display: flex; flex-direction: column; }
   .inConcert #road, .inConcert #score { flex: 1 1 0; height: auto; min-height: 0; }
   .inConcert #score { overscroll-behavior: contain; }
