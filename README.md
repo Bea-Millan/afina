@@ -82,7 +82,7 @@ En «Concierto» no hace falta salir: en «⏸ Pausa», con «👆 Estudiar un p
 
 En «Empezar» y «Concierto», la primera nota dice cómo va el arco, con el signo de las partituras: «Arco abajo» (⊓) o «Arco arriba» (V). Vale para el principio de la pieza, para el primer compás elegido, para cada vuelta de un pasaje y para el compás al que se va con «◀ Compás» y «Compás ▶». El micro no lo comprueba.
 
-Solo se da por seguro si está escrito en esa nota: lo trae el MusicXML (`<down-bow/>`, `<up-bow/>`), se ha puesto en el editor o se ha elegido en «El arco en la primera nota». Si no, sale con el borde a rayas y «(creo)», y se supone así (`readBows`): si la partitura trae ligaduras y algún arco escrito antes, se cuentan las arcadas desde ahí; si no, el primer tiempo del compás va hacia abajo y lo de antes se alterna hasta llegar a él, así que una anacrusa de una nota va hacia arriba. Las obras que vienen con la app no llevan arcos ni ligaduras, y `fotos_a_musicxml.py` lee las ligaduras pero no los signos de arco.
+Solo se da por seguro si está escrito en esa nota: lo trae el MusicXML (`<down-bow/>`, `<up-bow/>`), se ha puesto en el editor o se ha elegido en «El arco en la primera nota». Si no, sale con el borde a rayas y «(creo)», y se supone así (`readBows`): si la partitura trae ligaduras y algún arco escrito antes, se cuentan las arcadas desde ahí; si no, el primer tiempo del compás va hacia abajo y lo de antes se alterna hasta llegar a él, así que una anacrusa de una nota va hacia arriba. Las obras que vienen con la app no llevan arcos ni ligaduras, y `fotos_a_musicxml.py` lee las ligaduras y los signos de arco que van encima de las notas. Un signo escrito en una notita de adorno vale para su nota.
 
 En una partitura propia, lo elegido se guarda en la nota (campo `v` de `score`); en las que vienen con la app, aparte (localStorage `violin.bows`).
 
@@ -134,6 +134,8 @@ Un PDF suelto dentro de la carpeta cuenta como una pieza.
 Al lado de cada pieza deja el `.musicxml` y un `… - revisar.html` con la foto junto a lo leído. Las notas pequeñas del piano se marcan como notas guía (`<cue/>`), se ven en azul en el informe y Afina las quita. Para reconocerlas compara su tamaño y mira si el violín está en silencio. Una pieza ya hecha se vuelve a leer con `--repetir`. Una nota mal leída que dure lo mismo no sale marcada: hay que compararlo siempre.
 
 También lee los números de dedo que van encima de las notas, y de ellos saca Afina la posición. Los que van debajo del pentagrama no se usan, porque suelen ser otra digitación. La excepción son los trozos con «sul G» y raya discontinua: ahí sí se leen, y se entiende que todo va en esa cuerda. Los números que tocan otro signo a veces se pierden.
+
+Los signos de arco impresos encima de las notas (la V y la puerta) se leen comparando su forma (`buscar_arcos`) y salen como `<up-bow/>` y `<down-bow/>`. Comprobado a ojo en nueve páginas de dos libros escaneados: de 104 signos, 103 en su nota, uno sin poner y ninguno al revés. En dos de esas páginas, que no se usaron para ajustarlo, 25 de 26. Los escritos a mano no se han probado, y los que van debajo del pentagrama no se leen.
 
 Para marcar la posición a mano, se pinta con rotulador (la nota, o una raya por encima), se escanea **en color** y se dice qué es cada color:
 

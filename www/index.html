@@ -1291,6 +1291,8 @@
             group.forEach((o, j) => o.notes.forEach((n) => sounds.push({ at: edge + step * j - (before ? 0 : all), dur: step, midi: n.midi })));
           });
         });
+        // El arco escrito en una notita que va antes vale para su nota: se tocan con el mismo.
+        ornaments.forEach((o) => { if (o.before) o.owner.bow ||= o.notes.map((n) => n.bow).join('')[0] || ''; });
         const bar = { n: measure.getAttribute('number'), len: length / divisions, it: [] };
         const fifths = parseInt(measure.querySelector('key > fifths')?.textContent, 10);
         const time = ['beats', 'beat-type'].map((t) => parseInt(measure.querySelector(`time > ${t}`)?.textContent, 10));
@@ -1320,7 +1322,8 @@
           });
 
         [...new Set(mine.map((e) => e.start))].sort((a, b) => a - b).forEach((start, k, all) => {
-          const chord = new Map(mine.filter((e) => e.start === start).map((e) => [e.midi, e]));
+          const chord = new Map();
+          mine.filter((e) => e.start === start).forEach((e) => { e.bow ||= chord.get(e.midi)?.bow; chord.set(e.midi, e); }); // dos voces al unísono son una
           const notes = [...chord.values()].sort((a, b) => a.midi - b.midi);
           addOrnaments(start, false);
           addOrnaments(start, true);

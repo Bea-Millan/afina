@@ -32,6 +32,8 @@ o dejarlo escrito en un archivo «colores.json» dentro de la carpeta:
 
     {"amarillo": 3, "azul": 4}
 
+También se leen los signos de arco que van encima de las notas (abajo y arriba, la «V»).
+
 El lector es homr (https://github.com/liebharc/homr). La primera vez descarga sus
 modelos; después funciona sin internet.
 """
@@ -55,6 +57,7 @@ from statistics import median
 FOTOS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
 SEMITONOS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 NOTA_MIN, NOTA_MAX = 55, 100  # del Sol al aire al Mi7
+V_PARECIDO = 0.72  # cuánto se tiene que parecer algo a una V para ser el signo de arco arriba
 MARCA_PIANO = "afina-piano"  # avisa a Afina de que el piano ya está marcado
 
 
@@ -320,14 +323,19 @@ def notas_de(raiz, cabezas, pentagramas):
     """
     grupos = []
     for compas in raiz.iter("measure"):
-        for nota in compas.findall("note"):
-            if nota.find("pitch") is None or nota.find("cue") is not None or not (sitio := sitio_de(nota)):
+        tiempo, este = 0, []
+        for nota in compas:
+            dura = int(nota.findtext("duration") or 0) if nota.tag in ("note", "backup", "forward") and nota.find("chord") is None else 0
+            empieza, tiempo = tiempo, tiempo + (-dura if nota.tag == "backup" else dura)
+            if nota.tag != "note" or nota.find("pitch") is None or not (sitio := sitio_de(nota)):
                 continue
-            if nota.find("chord") is not None and grupos:
-                grupos[-1][0].append((nota, sitio))
+            if nota.find("chord") is not None and este:
+                este[-1][1].append((nota, sitio))
             else:
-                grupos.append(([(nota, sitio)], compas))
-    grupos = [[sorted((n for n, _ in g), key=linea_de, reverse=True), median(x for _, (x, _) in g), min(y for _, (_, y) in g), c] for g, c in grupos]
+                este.append((empieza, [(nota, sitio)]))
+        # Si hay varias voces vienen una detrás de otra: se ponen por orden de tiempo, que es como se ven.
+        grupos += [(g, compas, cuando) for cuando, g in sorted(este, key=lambda g: g[0])]
+    grupos = [[sorted((n for n, _ in g), key=linea_de, reverse=True), median(x for _, (x, _) in g), min(y for _, (_, y) in g), c, t] for g, c, t in grupos]
     espacio = espacio_de(pentagramas)
     for p in pentagramas:
         suyas = [g for g in grupos if pentagrama_de(g[1], g[2], pentagramas) == p]
@@ -338,9 +346,19 @@ def notas_de(raiz, cabezas, pentagramas):
                 vistas[-1][1] = min(vistas[-1][1], y)
             else:
                 vistas.append([x, y])
-        for g, (x, y) in casar(suyas, vistas, espacio):
+        # Dos voces que suenan a la vez se ven como un acorde: cuenta la más aguda, y la otra va en el mismo sitio.
+        a_la_vez = {}
+        for g in suyas:
+            clave = id(g) if g[0][0].find("grace") is not None else (id(g[3]), g[4])
+            a_la_vez.setdefault(clave, []).append(g)
+        juntas = [sorted(gs, key=lambda g: linea_de(g[0][0]), reverse=True) for gs in a_la_vez.values()]
+        otras = {id(gs[0]): gs[1:] for gs in juntas}
+        for g, (x, y) in casar([gs[0] for gs in juntas], vistas, espacio):
             g[1], g[2] = x, y
-    return grupos
+            for otra in otras[id(g)]:
+                otra[1] = x
+    # Las del piano hacían falta para casar: sus cabezas también se ven.
+    return [g[:4] for g in grupos if g[0][0].find("cue") is None]
 
 
 def casar(grupos, vistas, espacio):
@@ -532,6 +550,27 @@ def buscar_cuerdas(imagen, pentagramas):
     return tramos
 
 
+def notas_bajo(x, y, grupos, pentagramas):
+    """[(distancia de lado, número de la nota)] de las notas a las que puede referirse un signo que está encima, en (x, y)."""
+    espacio, cerca = espacio_de(pentagramas), []
+    # Si está mucho más cerca del pentagrama de arriba que de la nota, es la digitación de abajo de aquel.
+    encima = max((abajo for p1, p2, _, abajo in pentagramas if p1 <= x <= p2 and abajo < y + 0.5 * espacio), default=float("-inf"))
+    for i, (notas, nx, ny, _) in enumerate(grupos):
+        izquierda, derecha, arriba, abajo = pentagrama_de(nx, ny, pentagramas)
+        if notas[0].find("grace") is not None:
+            # Las notitas son tan pequeñas que su punto suele caer en el palo: la altura sale de la nota (Mi4, abajo).
+            ny = abajo - (linea_de(notas[0]) - 30) * (abajo - arriba) / 8
+            # Pegado a una notita solo está su palo tachado, que parece un 1.
+            if ny - y < 2.2 * espacio:
+                continue
+        # Encima de la nota y del pentagrama (o casi), sin otro pentagrama en medio.
+        if abs(nx - x) < 0.9 * espacio and 0.8 * espacio < ny - y < 10 * espacio and y < arriba + 0.6 * espacio \
+                and y - encima > 0.6 * (min(ny, arriba) - y) \
+                and not any(a <= ny and b > y and (a, b) != (arriba, abajo) and p1 <= x <= p2 for p1, p2, a, b in pentagramas):
+            cerca.append((abs(nx - x), i))
+    return cerca
+
+
 def poner_dedos(grupos, imagen, pentagramas):
     """Escribe en cada nota el número de dedo que tiene encima. Devuelve cuántos ha puesto.
 
@@ -546,29 +585,14 @@ def poner_dedos(grupos, imagen, pentagramas):
         suyo = pentagrama_de(nx, ny, pentagramas)
         cuerdas[i] = next((cuerda for p, x1, x2, cuerda in tramos if p == suyo and x1 <= nx <= x2), None)
     for x, y, dedo, suelto in buscar_numeros(imagen, pentagramas):
-        cerca = [(abs(nx - x), i) for i, (_, nx, ny, _) in enumerate(grupos) if cuerdas[i] and abs(nx - x) < 0.9 * espacio
+        cerca = [(abs(nx - x), -ny, i) for i, (_, nx, ny, _) in enumerate(grupos) if cuerdas[i] and abs(nx - x) < 0.9 * espacio
                  and 0.8 * espacio < y - ny < 6 * espacio and y > pentagrama_de(nx, ny, pentagramas)[3]]
         if cerca:
-            debajo.setdefault(min(cerca)[1], []).append((-y, dedo))
+            debajo.setdefault(min(cerca)[2], []).append((-y, dedo))
             continue
         if suelto:
             continue
-        cerca = []
-        # Si está mucho más cerca del pentagrama de arriba que de la nota, es la digitación de abajo de aquel.
-        encima = max((abajo for p1, p2, _, abajo in pentagramas if p1 <= x <= p2 and abajo < y + 0.5 * espacio), default=float("-inf"))
-        for i, (notas, nx, ny, _) in enumerate(grupos):
-            izquierda, derecha, arriba, abajo = pentagrama_de(nx, ny, pentagramas)
-            if notas[0].find("grace") is not None:
-                # Las notitas son tan pequeñas que su punto suele caer en el palo: la altura sale de la nota (Mi4, abajo).
-                ny = abajo - (linea_de(notas[0]) - 30) * (abajo - arriba) / 8
-                # Pegado a una notita solo está su palo tachado, que parece un 1.
-                if ny - y < 2.2 * espacio:
-                    continue
-            # Encima de la nota y del pentagrama (o casi), sin otro pentagrama en medio.
-            if abs(nx - x) < 0.9 * espacio and 0.8 * espacio < ny - y < 10 * espacio and y < arriba + 0.6 * espacio \
-                    and y - encima > 0.6 * (min(ny, arriba) - y) \
-                    and not any(a <= ny and b > y and (a, b) != (arriba, abajo) and p1 <= x <= p2 for p1, p2, a, b in pentagramas):
-                cerca.append((abs(nx - x), i))
+        cerca = notas_bajo(x, y, grupos, pentagramas)
         if cerca:
             lejos, i = min(cerca)
             # En un grupito de adorno, el número es de la primera.
@@ -596,6 +620,114 @@ def poner_dedos(grupos, imagen, pentagramas):
                 ET.SubElement(tecnica, "string").text = str(cuerdas[i])
             puestos += 1
     return puestos
+
+
+def buscar_arcos(imagen, pentagramas):
+    """[(x, y, "up-bow" o "down-bow")] de los signos de arco de la foto: la V y la puerta."""
+    import cv2
+    import numpy as np
+
+    espacio = espacio_de(pentagramas)
+    gris = cv2.cvtColor(np.asarray(imagen), cv2.COLOR_RGB2GRAY)
+    tinta = gris < 0.62 * np.maximum(color_del_papel(gris), 40)
+    limpia = sin_lineas(np.where(tinta, 255, 0).astype(np.uint8), espacio) > 0
+    alto_foto, ancho_foto = tinta.shape
+    e = lambda n: max(1, round(n * espacio))  # noqa: E731
+
+    def hay(y1, y2, x1, x2):
+        """Qué parte de ese recuadro tiene tinta."""
+        trozo = limpia[max(0, y1):max(0, y2), max(0, x1):max(0, x2)]
+        return trozo.mean() if trozo.size else 0
+
+    signos = []
+    # La puerta: una barra gorda y corta con dos patas finas. Una barra de notitas también lo parece, pero
+    # sus palos son más largos.
+    barras = cv2.morphologyEx(limpia.astype(np.uint8), cv2.MORPH_OPEN, np.ones((e(0.22), e(0.8)), np.uint8))
+    _, _, cajas, _ = cv2.connectedComponentsWithStats(barras, connectivity=8)
+    for x, y, ancho, alto, _ in cajas[1:].tolist():
+        if not (0.85 * espacio < ancho < 2.1 * espacio and 0.2 * espacio < alto < 0.85 * espacio):
+            continue
+        patas = []
+        for borde in (range(x - e(0.1), x + e(0.35)), range(x + ancho - e(0.35), x + ancho + e(0.1))):
+            columnas = [c for c in borde if 0 <= c < ancho_foto]
+            # Hasta dónde baja la pata, en línea recta.
+            largo = 0
+            for c in columnas:
+                fila = y + alto - 1
+                while fila + 1 < alto_foto and limpia[fila + 1, max(0, c - 1):c + 2].any():
+                    fila += 1
+                largo = max(largo, fila + 1 - y)
+            patas.append(largo / espacio)
+        # Una de las dos puede parecer más larga, si toca lo que tiene debajo.
+        # Una cabeza de nota también parece una barra gorda, pero sin patas; y entre las patas solo cabe un número.
+        dentro = hay(y + alto + 2, y + alto + e(0.35), x + e(0.3), x + ancho - e(0.3))
+        if not 0.85 < min(patas) < 1.75 or min(patas) - alto / espacio < 0.45 or dentro > 0.5:
+            continue
+        fondo = y + round(min(patas) * espacio)
+        # A los lados de la barra, nada: si no, es un trozo de otra cosa. Más abajo puede empezar una ligadura.
+        if hay(y, y + alto, x - e(0.4), x - e(0.12)) > 0.12 or hay(y, y + alto, x + ancho + e(0.12), x + ancho + e(0.4)) > 0.12:
+            continue
+        signos.append((x + ancho / 2, (y + fondo) / 2, "down-bow"))
+
+    # La V: se compara con una dibujada, de varios tamaños, para verla aunque la toque una ligadura.
+    borrosa = cv2.GaussianBlur(limpia.astype(np.float32), (0, 0), espacio * 0.05)
+    mejores, medidas = np.full(tinta.shape, -1, np.float32), np.zeros((*tinta.shape, 2), np.int16)
+    for alto in (1.15, 1.35, 1.55):
+        for ancho in (0.65, 0.8, 0.95):
+            w, h, m = e(ancho), e(alto), e(0.25)
+            v = np.zeros((h + 2 * m, w + 2 * m), np.uint8)
+            for lado in (m, m + w):
+                cv2.line(v, (lado, m), (m + w // 2, m + h), 1, max(2, e(0.13)))
+            v = cv2.GaussianBlur(v.astype(np.float32), (0, 0), espacio * 0.05)
+            parecido = cv2.matchTemplate(borrosa, v, cv2.TM_CCOEFF_NORMED)
+            sitio = mejores[v.shape[0] // 2:, v.shape[1] // 2:][:parecido.shape[0], :parecido.shape[1]]
+            # En una zona casi vacía o casi llena, el parecido no significa nada.
+            llena = cv2.boxFilter(limpia.astype(np.float32), -1, (v.shape[1], v.shape[0]))[v.shape[0] // 2:, v.shape[1] // 2:][:parecido.shape[0], :parecido.shape[1]]
+            parecido[(llena < 0.08) | (llena > 0.45) | ~np.isfinite(parecido)] = -1
+            gana = parecido[:sitio.shape[0], :sitio.shape[1]] > sitio
+            sitio[gana] = parecido[:sitio.shape[0], :sitio.shape[1]][gana]
+            medidas[v.shape[0] // 2:, v.shape[1] // 2:][:sitio.shape[0], :sitio.shape[1]][gana] = w, h
+    _, manchas, cajas, _ = cv2.connectedComponentsWithStats((mejores > V_PARECIDO).astype(np.uint8), connectivity=8)
+    for i, (x, y, ancho, alto, _) in enumerate(cajas[1:].tolist(), 1):
+        zona = np.where(manchas[y:y + alto, x:x + ancho] == i, mejores[y:y + alto, x:x + ancho], -1)
+        fila, columna = np.unravel_index(zona.argmax(), zona.shape)
+        cx, cy = x + int(columna), y + int(fila)
+        w, h = (int(n) for n in medidas[cy, cx])
+        if not es_v(limpia, cx - w / 2, cy - h / 2, w, h):  # un 3, un silencio de corchea…
+            continue
+        # Una letra tiene otras al lado. Una ligadura que pasa cerca mancha menos.
+        a, b, izquierda, derecha = round(cy - 0.5 * espacio), round(cy + 0.75 * espacio), round(cx - 0.75 * espacio), round(cx + 0.75 * espacio)
+        if hay(a, b, izquierda - e(0.4), izquierda) > 0.28 or hay(a, b, derecha, derecha + e(0.4)) > 0.28:
+            continue
+        signos.append((cx, cy, "up-bow"))
+    return signos
+
+
+def es_v(tinta, x, y, ancho, alto):
+    """Si en ese recuadro hay dos trazos que se juntan abajo, y nada más."""
+    def hay(a, b, margen=1):
+        fila, columna = round(y + a * alto), round(x + b * ancho)
+        return tinta[max(0, fila - margen):fila + margen + 1, max(0, columna - margen):columna + margen + 1].any()
+
+    pasos = [k / 10 for k in range(1, 10)]
+    izquierda, derecha = (sum(hay(k, b) for k, b in lado) for lado in ([(k, k / 2) for k in pasos], [(k, 1 - k / 2) for k in pasos]))
+    dentro = sum(hay(a, b, 0) for a in (0, 0.1, 0.2, 0.3) for b in (0.4, 0.5, 0.6))
+    fuera = [sum(hay(a, b, 0) for a in (0.6, 0.7, 0.8, 0.9)) for b in (0, 1)]  # a un lado puede pasar una ligadura
+    return min(izquierda, derecha) >= 8 and dentro <= 2 and min(fuera) <= 1 and sum(fuera) <= 4
+
+
+def poner_arcos(grupos, imagen, pentagramas):
+    """Escribe en cada nota el signo de arco que tiene encima. Devuelve cuántos ha puesto."""
+    if not pentagramas:
+        return 0
+    suyos = {}
+    for x, y, arco in buscar_arcos(imagen, pentagramas):
+        if cerca := notas_bajo(x, y, grupos, pentagramas):
+            suyos.setdefault(min(cerca)[1], []).append((y, arco))
+    for i, arcos in suyos.items():
+        tecnica = hijo(hijo(grupos[i][0][0], "notations", antes=("lyric",)), "technical")
+        tecnica.insert(0, ET.Element(max(arcos)[1]))
+    return len(suyos)
 
 
 def es_centro_de_tresillo(nota, compas):
@@ -830,7 +962,7 @@ img,svg{{width:100%;height:auto}}.mal,.dudoso{{color:#c00}}.dudoso *{{fill:#c00;
 <h1>{html.escape(nombre)}</h1><p>A la izquierda, tu página; a la derecha, lo que se ha leído. En rojo, los compases que no cuadran.
 En azul, las notas pequeñas que toca el piano: Afina no las pide.
 <b>Compara también los negros:</b> si una nota está mal leída pero dura lo mismo, no sale en rojo. Los números
-de dedo y la posición («3ª pos.») también pueden fallar.
+de dedo, la posición («3ª pos.») y los signos de arco también pueden fallar.
 Corrige en MuseScore el archivo «{html.escape(nombre)}.musicxml».</p>{''.join(trozos)}</html>""", encoding="utf-8")
 
 
@@ -872,6 +1004,7 @@ def leer_pieza(nombre, salida, hojas, registro, colores=None):
             with contextlib.redirect_stderr(registro):
                 grupos = notas_de(raiz, cabezas, pentagramas) if pentagramas else []
                 dedos = poner_dedos(grupos, im, pentagramas)
+                arcos = poner_arcos(grupos, im, pentagramas)
             pintadas = 0
             if colores:
                 posicion, pintadas = poner_posiciones(grupos, tono, pentagramas, colores, posicion)
@@ -886,7 +1019,7 @@ def leer_pieza(nombre, salida, hojas, registro, colores=None):
             xmls.append(xml)
             if colores and not pintadas:
                 print("no veo ninguno de los colores (¿está escaneada en color?), ", end="")
-            print(f"{compases} compases, {len(pagina['dudosos'])} dudosos, {dedos} números de dedo" + (f", {pintadas} notas con color" if colores else "") + (f", piano en {tramos(pagina['desde'] + i + 1 for i in pagina['piano'])}" if pagina["piano"] else "") + (" (foto pequeña: mejor con más resolución)" if max(im.size) < 1800 else ""))
+            print(f"{compases} compases, {len(pagina['dudosos'])} dudosos, {dedos} números de dedo, {arcos} signos de arco" + (f", {pintadas} notas con color" if colores else "") + (f", piano en {tramos(pagina['desde'] + i + 1 for i in pagina['piano'])}" if pagina["piano"] else "") + (" (foto pequeña: mejor con más resolución)" if max(im.size) < 1800 else ""))
 
         if xmls:
             with contextlib.redirect_stderr(registro):
