@@ -790,7 +790,8 @@
   const MAX_HAND = 7;
   const HAND_COLORS = ['', '#5A5F7A', '#0F766E', '#7C3AED', '#B45309', '#BE185D', '#1D4ED8', '#166534'];
   const handColor = (h) => HAND_COLORS[Math.min(h, MAX_HAND)];
-  const handName = (h) => `${h}ª posición`;
+  const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII']; // en romanos, como las apunta la profesora; los dedos, en cifras
+  const handName = (h) => `${ROMAN[h]} posición`;
 
   // Cuerda y dedo de una nota en la posición h, o null si cae demasiado arriba. f = el dedo escrito en la partitura, si lo hay.
   function handFing({ line, midi }, h, f) {
@@ -2965,7 +2966,7 @@
     pluckString();
   }
 
-  const noteKey = (n) => n.name + (n.fing ? ' · ' + (n.fing.finger === 0 ? 'al aire ' + STRINGS[n.fing.string].name : 'dedo ' + n.fing.finger + ' en ' + STRINGS[n.fing.string].name + (n.hand > 1 ? ` (${n.hand}ª pos.)` : '')) : '');
+  const noteKey = (n) => n.name + (n.fing ? ' · ' + (n.fing.finger === 0 ? 'al aire ' + STRINGS[n.fing.string].name : 'dedo ' + n.fing.finger + ' en ' + STRINGS[n.fing.string].name + (n.hand > 1 ? ` (${ROMAN[n.hand]} pos.)` : '')) : '');
 
   function finish() {
     stopMic();
@@ -3139,7 +3140,7 @@
       lab.className = 'lab';
       lab.style.height = lab.style.lineHeight = labH + 'px';
       if (h < 20) lab.style.fontSize = h * 0.8 + 'px';
-      lab.textContent = `${it.hand}ª`;
+      lab.textContent = ROMAN[it.hand];
       el.appendChild(lab);
       it.lab = lab; it.slack = h - labH;
       it.el = el;
@@ -3491,8 +3492,8 @@
     reach(y - 14);
     return parts.map(({ h, from, to }, k) => {
       if (!h) return '';
-      const room = (parts[k + 1]?.from ?? right) - from, name = room > 66 ? handName(h) : `${h}ª`;
-      const w = name.length * 5.9 + 8;
+      const room = (parts[k + 1]?.from ?? right) - from, long = room > 72, name = long ? handName(h) : ROMAN[h];
+      const w = long ? name.length * 5.9 + 8 : [...name].reduce((sum, c) => sum + (c === 'I' ? 3.6 : 7.6), 8);
       return `<g fill="${handColor(h)}" stroke="none"><rect x="${from.toFixed(1)}" y="${y - 13}" width="${w.toFixed(1)}" height="14" rx="4"/>`
         + `<rect x="${from.toFixed(1)}" y="${y - 1}" width="${Math.max(to - from, 0).toFixed(1)}" height="2"/>`
         + `<text x="${(from + w / 2).toFixed(1)}" y="${y - 2.5}" font-size="10.5" font-weight="700" text-anchor="middle" font-family="system-ui, sans-serif" fill="#fff">${name}</text></g>`;
@@ -4843,7 +4844,7 @@
   onTap('edBarBefore', () => change(() => addBar(editing.sel[0])));
   onTap('edBarAfter', () => change(() => addBar(editing.sel[0] + 1)));
   onTap('edBarCopy', () => change(() => { const [b] = editing.sel; addBar(b + 1, structuredClone(editing.bars[b].seq)); }));
-  $('edHands').innerHTML = Array.from({ length: MAX_HAND }, (_, k) => `<button data-hand="${k + 1}" aria-label="${handName(k + 1)}">${k + 1}ª</button>`).join('');
+  $('edHands').innerHTML = Array.from({ length: MAX_HAND }, (_, k) => `<button data-hand="${k + 1}" aria-label="${handName(k + 1)}">${ROMAN[k + 1]}</button>`).join('');
   document.querySelectorAll('#editor [data-hand]').forEach((el) => el.addEventListener('click', () => setHand(+el.dataset.hand)));
   onTap('edHandGuess', guessHands);
   onTap('edHandAll', () => {

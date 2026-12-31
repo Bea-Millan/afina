@@ -70,7 +70,7 @@ Si la partitura tiene posiciones, al tocar se ve en cuál va cada parte: una tir
 
 Al importar un MusicXML que trae números de dedo (o textos como «3ª pos.»), la posición se deduce de ellos: hasta el siguiente número, la mano se queda donde está. Sin números no se puede saber, porque la misma nota se toca en varias posiciones; solo es seguro que lo más agudo que Si5 pide salir de primera o estirar el cuarto dedo. `fotos_a_musicxml.py` lee los números y los colores de rotulador (más abajo); las obras que vienen con la app no los llevan.
 
-En el editor, en «Posición», se toca la primera nota del grupo y la última (pueden estar a mitad de compás) y se elige de 1ª a 7ª. «✨ Proponer en las notas agudas» pone una posición a las que no caben en primera, para revisarla. Lo que no tiene ninguna sale en primera. No hay media posición.
+En el editor, en «Posición», se toca la primera nota del grupo y la última (pueden estar a mitad de compás) y se elige de I a VII (en la app salen en números romanos, y los dedos en cifras). «✨ Proponer en las notas agudas» pone una posición a las que no caben en primera, para revisarla. Lo que no tiene ninguna sale en primera. No hay media posición.
 
 ### Estudiar unos compases
 
