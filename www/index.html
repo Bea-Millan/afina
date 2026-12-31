@@ -112,6 +112,9 @@
   #lanesPanel { --hand: 0px; }
   #lanesPanel.hands { --hand: 40px; }
   .hand { position: absolute; top: 0; left: 0; width: 34px; border-radius: 8px; color: #fff; font-weight: 800; font-size: 17px; }
+  .fingerPicks .row { flex-wrap: nowrap; gap: 6px; margin: 6px 0; }
+  .fingerPicks button { flex: 1; min-width: 0; padding: 8px 0; }
+  .fingerPicks [aria-pressed="true"] { background: var(--la); color: #0E1020; border-color: var(--la); }
   .hand .lab { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; }
   #curHand { display: inline-block; margin-top: 4px; padding: 2px 9px; border-radius: 999px; color: #fff; font-size: clamp(14px, 4vw, 16px); font-weight: 700; white-space: nowrap; }
   @media (max-width: 480px) { #curHand { font-size: 13px; padding: 2px 7px; } .playing #curNote { min-width: 1.85em; } #current { gap: 12px; } }
@@ -399,6 +402,7 @@
         <button id="delPieceBtn" class="hidden">Quitar esta partitura</button>
         <input type="file" id="xmlFile" class="hidden">
       </div>
+      <div class="fingerPicks webOnly" style="margin-top: 12px"></div>
       <div id="partBox" class="hidden" style="margin-top: 10px">
         <label>Esta partitura tiene varias partes. ¿Cuál tocas?
           <select id="partSel"></select>
@@ -716,6 +720,7 @@
         </select>
         <span>Sale en las partituras que la tienen puesta. Se pone en «✏️ Corregir esta partitura», en «Posición». Con «No», los dedos salen como si todo fuera en primera.</span>
       </label>
+      <div class="fingerPicks"></div>
     </section>
   </div>
 </dialog>
@@ -810,6 +815,43 @@
       if (string === 3 && finger > 5) return null;
     }
     return fingering(midi); // más grave de lo que llega ahí la cuerda Sol: solo se puede en primera
+  }
+  // En qué posiciones se escribe el dedo encima de cada nota de la partitura. Las más altas son las que más cuestan.
+  const fingersIn = new Set();
+  let fingersFirst = false; // solo en la primera nota de cada cambio de posición
+  function pickFingers() {
+    document.querySelectorAll('.fingerPicks').forEach((box) => {
+      box.innerHTML = '<div>Dedos en la partitura, por posiciones</div><div class="row" role="group" aria-label="En qué posiciones se ven los dedos">'
+        + Array.from({ length: MAX_HAND }, (_, k) => `<button type="button" data-fingers="${k + 1}" aria-label="Dedos en ${handName(k + 1)}" aria-pressed="${fingersIn.has(k + 1)}">${ROMAN[k + 1]}</button>`).join('')
+        + '</div><div class="row" role="group" aria-label="En qué notas se ven los dedos">'
+        + [['', 'En todas las notas'], ['1', 'Solo al cambiar']].map(([v, name]) => `<button type="button" data-fingers-first="${v}" aria-pressed="${fingersFirst === !!v}">${name}</button>`).join('')
+        + '</div><span class="muted">El número de dedo sale encima de las notas en las posiciones que marques. Con «Solo al cambiar», solo en la primera nota de cada posición. Vale también para el PDF. En «Las cuerdas» sale siempre.</span>';
+    });
+  }
+  document.addEventListener('click', (e) => {
+    const which = e.target.closest?.('[data-fingers-first]');
+    if (which) {
+      fingersFirst = !!which.dataset.fingersFirst;
+      store.set('fingersFirst', fingersFirst ? '1' : '');
+      document.querySelectorAll('[data-fingers-first]').forEach((el) => el.setAttribute('aria-pressed', !!el.dataset.fingersFirst === fingersFirst));
+      return;
+    }
+    const h = +e.target.closest?.('[data-fingers]')?.dataset.fingers;
+    if (!h) return;
+    if (!fingersIn.delete(h)) fingersIn.add(h);
+    store.set('fingersIn', [...fingersIn].sort().join(''));
+    document.querySelectorAll(`[data-fingers="${h}"]`).forEach((el) => el.setAttribute('aria-pressed', fingersIn.has(h)));
+  });
+  // Los números que lleva una nota, de abajo arriba. Los que ya trae escritos la partitura salen siempre en el PDF,
+  // salvo si se ha pedido verlos solo al cambiar de posición (isNew: es la primera nota de la suya).
+  function fingersOf(it, print, isNew) {
+    if (!it.p) return [];
+    const written = it.n || (it.f >= 0 ? [it.f] : []), h = handOf(it);
+    if (fingersFirst && !isNew) return [];
+    if (it.c || !fingersIn.has(h)) return print && !fingersFirst ? written : [];
+    if (written.length) return written;
+    const fings = it.p.map(([line, alter]) => handFing({ line, midi: lineMidi(line, alter) }, h)).filter(Boolean);
+    return new Set(fings.map((x) => x.string)).size < fings.length ? [] : fings.map((x) => x.finger);
   }
   const fitsHand = (line, h) => line - OPEN_LINES[0] >= h && line - OPEN_LINES[3] <= h + 4;
 
@@ -3473,8 +3515,8 @@
     const width = x + (isLast ? 6 : 0);
     all.forEach((it) => { art += it.rest ? drawRest(it) : drawNote(it, reach); });
     art += drawCurves(all, carry, from, width, reach, nextLine?.cells[0].items.find((it) => it.p && !it.g), over) + bars.join('');
+    art += drawOver(all, reach, over, carry);
     if (carry.print) {
-      art += drawOver(all, reach, over);
       art += drawSigns(l, carry, from, width, reach, () => [top, bottom]);
     }
     if (carry.hands) art += drawHands(all, width, reach, top - 6);
@@ -3651,20 +3693,22 @@
     return art;
   }
 
-  // ---------- La partitura en PDF ----------
   // Encima de cada nota, por orden: acentos, números de dedo, armónico y calderón.
-  function drawOver(all, reach, over) {
+  function drawOver(all, reach, over, carry) {
+    const { print } = carry;
     let art = '';
     all.forEach((it) => {
-      const fingers = it.p ? it.n || (it.f >= 0 ? [it.f] : []) : [];
-      if (!it.p || (!it.w && !fingers.length)) return;
+      const h = it.p ? handOf(it) : carry.hand, isNew = h !== carry.hand; // la posición sigue de un renglón a otro
+      carry.hand = h;
+      const fingers = fingersOf(it, print, isNew), signs = print ? it.w : '';
+      if (!it.p || (!signs && !fingers.length)) return;
       const c = it.x + (it.g ? 4 : 6), tip = it.up ? it.tip : undefined;
       let y = Math.min(-3, highest(it) - (it.m === 's' && !it.up ? 14 : 8), (tip ?? 0) - 3, it.roof ?? 0);
       over.forEach((o) => {
         const a = Math.max(o.from, c - 5), b = Math.min(o.to, c + 5);
         if (a <= b) y = Math.min(y, o.y(a) - 2, o.y(b) - 2, o.y((a + b) / 2) - 2);
       });
-      const has = (m) => it.w?.includes(m);
+      const has = (m) => signs?.includes(m);
       if (has('a')) { art += glyph('accent', c - 6.8, y); y -= 12; }
       if (has('m')) { art += glyph('marcato', c - 4.7, y); y -= 12; }
       if (has('l')) { art += `<rect x="${(c - 5.5).toFixed(1)}" y="${(y - 3).toFixed(1)}" width="11" height="1.4"/>`; y -= 6; }
@@ -3676,6 +3720,7 @@
     return art;
   }
 
+  // ---------- La partitura en PDF ----------
   // Las palabras y la velocidad, en una fila encima del renglón; los matices y los reguladores, en otra debajo.
   const DYNAMIC_WIDTHS = { p: 14.6, m: 17.5, f: 14.6, r: 11.1, s: 9.2, z: 9.8, n: 12.3 };
   function drawSigns(l, carry, left, right, reach, edges) {
@@ -4847,6 +4892,9 @@
   onTap('edBarBefore', () => change(() => addBar(editing.sel[0])));
   onTap('edBarAfter', () => change(() => addBar(editing.sel[0] + 1)));
   onTap('edBarCopy', () => change(() => { const [b] = editing.sel; addBar(b + 1, structuredClone(editing.bars[b].seq)); }));
+  [...String(store.get('fingersIn', '567'))].forEach((h) => fingersIn.add(+h));
+  fingersFirst = !!store.get('fingersFirst', '');
+  pickFingers();
   $('edHands').innerHTML = Array.from({ length: MAX_HAND }, (_, k) => `<button data-hand="${k + 1}" aria-label="${handName(k + 1)}">${ROMAN[k + 1]}</button>`).join('');
   document.querySelectorAll('#editor [data-hand]').forEach((el) => el.addEventListener('click', () => setHand(+el.dataset.hand)));
   onTap('edHandGuess', guessHands);

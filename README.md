@@ -72,6 +72,8 @@ Al importar un MusicXML que trae números de dedo (o textos como «3ª pos.»), 
 
 En el editor, en «Posición», se toca la primera nota del grupo y la última (pueden estar a mitad de compás) y se elige de I a VII (en la app salen en números romanos, y los dedos en cifras). «✨ Proponer en las notas agudas» pone una posición a las que no caben en primera, para revisarla. Lo que no tiene ninguna sale en primera. No hay media posición.
 
+En la partitura, el número de dedo sale encima de cada nota solo en las posiciones que se elijan en «⚙️ Ajustes» («Dedos en la partitura»; al principio, V, VI y VII). Puede salir en todas las notas de esas posiciones o «Solo al cambiar», en la primera de cada una. Vale también para el PDF, que con «En todas las notas» lleva además todos los números que traía el MusicXML. En «Las cuerdas» el dedo sale siempre.
+
 ### Estudiar unos compases
 
 Con «Desde el compás» y «Hasta el compás», o tocándolos en la partitura con «👆 Elegir en la partitura», se estudia solo ese trozo en «Empezar», «Concierto» y «Escuchar». «🔁 Repetir» lo repite sin parar en «Empezar» y «Escuchar»; al pulsar «Parar» sale el resumen de la última vuelta entera. Cada pieza recuerda sus compases. En «Empezar» también se va a otro compás con «◀ Compás» y «Compás ▶», o tocándolo en la partitura. Una nota ligada desde antes del trozo no se pide.
