@@ -72,9 +72,11 @@ En el editor, en «Posición», se toca la primera nota del grupo y la última (
 
 Con «Desde el compás» y «Hasta el compás», o tocándolos en la partitura con «👆 Elegir en la partitura», se estudia solo ese trozo en «Empezar», «Concierto» y «Escuchar». «🔁 Repetir» lo repite sin parar en «Empezar» y «Escuchar»; al pulsar «Parar» sale el resumen de la última vuelta entera. Cada pieza recuerda sus compases. En «Empezar» también se va a otro compás con «◀ Compás» y «Compás ▶», o tocándolo en la partitura. Una nota ligada desde antes del trozo no se pide.
 
+En «Concierto» no hace falta salir: en «⏸ Pausa», con «👆 Estudiar un pasaje» o tocando un compás en la partitura, se ve la pieza entera con los fallos marcados. Se señala desde qué compás y hasta cuál, y el pasaje se repite, con su cuenta de entrada, hasta que se pulse «Parar», «Otro pasaje» o «↩ Volver al concierto», que sigue por donde se dejó y con lo ya puntuado. Con «Hasta el final» se toca una vez desde ese compás. La velocidad que se ponga estudiando no cambia la del concierto, y nunca baja sola. Al acabar un concierto también se puede ir a estudiar un pasaje desde el resultado; de ahí se vuelve al principio.
+
 ### El arco al empezar
 
-En «Empezar» y «Concierto», la primera nota dice cómo va el arco, con el signo de las partituras: «Arco abajo» (⊓) o «Arco arriba» (V). Vale para el principio de la pieza, para el primer compás elegido, para cada vuelta y para el compás al que se va con «◀ Compás» y «Compás ▶». El micro no lo comprueba.
+En «Empezar» y «Concierto», la primera nota dice cómo va el arco, con el signo de las partituras: «Arco abajo» (⊓) o «Arco arriba» (V). Vale para el principio de la pieza, para el primer compás elegido, para cada vuelta de un pasaje y para el compás al que se va con «◀ Compás» y «Compás ▶». El micro no lo comprueba.
 
 Solo se da por seguro si está escrito en esa nota: lo trae el MusicXML (`<down-bow/>`, `<up-bow/>`), se ha puesto en el editor o se ha elegido en «El arco en la primera nota». Si no, sale con el borde a rayas y «(creo)», y se supone así (`readBows`): si la partitura trae ligaduras y algún arco escrito antes, se cuentan las arcadas desde ahí; si no, el primer tiempo del compás va hacia abajo y lo de antes se alterna hasta llegar a él, así que una anacrusa de una nota va hacia arriba. Las obras que vienen con la app no llevan arcos ni ligaduras, y `fotos_a_musicxml.py` lee las ligaduras pero no los signos de arco.
 

@@ -420,7 +420,10 @@
   <!-- Elegir los compases tocándolos -->
   <section class="panel hidden" id="picker">
     <div id="pickMsg" role="status" style="font-size: 20px; font-weight: 700; min-height: 2.6em"></div>
-    <button id="pickCancel" style="margin-top: 8px">Cancelar</button>
+    <div class="row" style="margin-top: 8px">
+      <button id="pickEnd" class="primary hidden">Hasta el final</button>
+      <button id="pickCancel">Cancelar</button>
+    </div>
   </section>
 
   <!-- Juego -->
@@ -468,6 +471,11 @@
       <button class="conOnly" id="conRestart" aria-label="Empezar otra vez desde el principio">↺</button>
     </div>
     <p class="muted conOnly" id="speedMsg" role="status"></p>
+    <div class="row conOnly hidden" id="studyRow" style="margin-top: 8px">
+      <button id="studyBtn"></button>
+      <button id="studyBack">↩ Volver al concierto</button>
+      <span class="muted" id="studyMsg" role="status"></span>
+    </div>
   </section>
 
   <section class="panel hidden" id="lanesPanel">
@@ -579,6 +587,7 @@
     </div>
     <div class="row" style="margin-top: 14px">
       <button class="primary big" id="conAgainBtn">🎸 Otra vez</button>
+      <button id="conStudyBtn">👆 Estudiar un pasaje</button>
       <button id="conBackBtn">Volver</button>
     </div>
   </section>
@@ -1583,6 +1592,11 @@
   let chosen = {};
   try { chosen = JSON.parse(store.get('ranges', '{}')) || {}; } catch {}
 
+  // El pasaje que se estudia desde el concierto, o null: { range, loop, round, last, lastSong, speed, back }.
+  // last y lastSong = cómo fue la última vuelta entera; speed = su velocidad, como en speeds, sin tocar la del
+  // concierto; back = dónde se dejó el concierto, para volver.
+  let study = null;
+
   // Los compases de la pieza elegida, o null si se añadió cuando aún no se guardaban.
   function pickedBars(notes) {
     const pick = $('song').value;
@@ -1612,7 +1626,7 @@
   }
   function setBow(v) {
     stopListening();
-    const pick = $('song').value, piece = pickedPiece(pick), { i } = firstNote(pickedBars(buildSong(songText()).notes));
+    const pick = $('song').value, piece = pickedPiece(pick), { i } = firstNote(allBars());
     const put = (it) => { const { v: old, ...rest } = it; return v ? { ...rest, v } : rest; };
     if (pieces.includes(piece)) {
       const score = piece.score.map((b) => ({ ...b, it: b.it.map((it) => (it.i === i && !it.c && !it.g ? put(it) : it)) }));
@@ -1628,6 +1642,8 @@
     const r = chosen[$('song').value];
     return r && r[0] <= r[1] && r[1] < bars.length && (r[0] > 0 || r[1] < bars.length - 1) ? r : null;
   }
+  const allBars = () => pickedBars(buildSong(songText()).notes); // aunque se toque solo un trozo
+  const rangeNow = (bars) => (study ? study.range : pickedRange(bars));
   function setRange(from, to) {
     stopListening();
     chosen[$('song').value] = [Math.min(from, to), Math.max(from, to)];
@@ -1637,7 +1653,7 @@
     renderRange();
   }
   function renderRange() {
-    const bars = pickedBars(buildSong(songText()).notes);
+    const bars = allBars();
     $('rangeBox').classList.toggle('hidden', !bars || bars.length < 2);
     renderMetro(bars);
     renderSpeed();
@@ -1677,9 +1693,9 @@
       const { at, times } = recording, last = at.length - 1;
       pace = (at[last] - at[0]) / (times[last] - times[0]) / 1000 || 1;
     }
-    const saved = speeds[$('song').value];
+    const saved = study?.speed ?? speeds[$('song').value];
     if (!bars?.length || !notes.length) return { pace, rel: saved?.rel ?? FIRST_SPEED * pace };
-    const from = pickedRange(bars)?.[0] ?? 0, timed = withTempos(bars, notes, piece?.play?.length ? piece.play : pickedPlay(notes));
+    const from = rangeNow(bars)?.[0] ?? 0, timed = withTempos(bars, notes, piece?.play?.length ? piece.play : pickedPlay(notes));
     const all = timed.flatMap((b, k) => (b.q || []).map(([a, bpm]) => ({ k, a, bpm })));
     const first = all[0]?.bpm || LISTEN_BPM;
     return {
@@ -1701,6 +1717,7 @@
         : 'La partitura no dice a qué velocidad va: pon la que diga la profesora o el libro.';
   }
   function saveSpeed(rel, first) {
+    if (study) { study.speed = { rel, bpm: first }; renderSpeed(); return; }
     speeds[$('song').value] = { rel, bpm: first };
     Object.keys(speeds).forEach((k) => { if (k.startsWith('p:') && !pieces.some((p) => 'p:' + p.id === k)) delete speeds[k]; });
     store.set('speeds', JSON.stringify(speeds));
@@ -2416,7 +2433,7 @@
   function pickedPart(withBeats) {
     const notes = pickedNotes();
     if (!notes) return null;
-    const play = pickedPlay(notes), bars = shownHands(pickedBars(notes)), range = bars && pickedRange(bars);
+    const play = pickedPlay(notes), bars = shownHands(pickedBars(notes)), range = bars && rangeNow(bars);
     setHands(notes, bars);
     if (bars) Object.entries(readBows(bars)).forEach(([i, bow]) => { if (notes[i]) notes[i].bow = bow; });
     const withPulse = (part, from, to, first) => (withBeats && bars ? { ...part, ...findPulse({ notes, play, bars }, part, from, to, first) } : part);
@@ -2776,7 +2793,8 @@
     tol = parseFloat($('tol').value);
     countFrom = parseInt($('keep').value, 10);
     try {
-      if (!stream) await startMic($('speakerMusic').checked || !!$('drone').value);
+      // Android puede haber cerrado el micro si se ha ido a otra app.
+      if (!stream || stream.getTracks().some((t) => t.readyState === 'ended')) await startMic($('speakerMusic').checked || !!$('drone').value);
       // Solo se buscan notas tan agudas si la pieza las tiene (hasta el Mi7)
       const top = Math.max(88, ...song.map((n) => n.midi));
       tauMin = Math.floor(ctx.sampleRate / Math.max(1500, midiToFreq(top + 1, ref)));
@@ -2969,7 +2987,8 @@
     }
     const bar = n.bar !== undefined && `Compás ${songBars[n.bar].n ?? n.bar + 1}`;
     $('progressTxt').textContent = bow && bar ? bar : `${idx + 1} / ${song.length}` + (bar ? `\n${bar}` : '')
-      + (looping && !listening && !concert ? `\nVuelta ${round}` : '');
+      + (looping && !listening && !concert ? `\nVuelta ${round}` : '')
+      + (concert && study?.loop ? `\nVuelta ${study.round}` : '');
     $('barNext').disabled = !song.some((x) => x.bar > n.bar);
     $('meterZone').style.left = (50 - tol) + '%';
     $('meterZone').style.width = (2 * tol) + '%';
@@ -3569,6 +3588,7 @@
     if (!score) return;
     if (editing) { editTap(e); return; }
     if (picking) { pickBar(boxAt(e)); return; }
+    if (concert && paused) { openStudy(boxAt(e).first + (rangeNow(allBars())?.[0] ?? 0)); return; }
     if (!stream || listening || concert) return; // con reloj no se salta
     const { first } = boxAt(e);
     const i = song.findIndex((n) => n.bar >= first);
@@ -3600,26 +3620,36 @@
   });
 
   // Elegir los compases: se toca el primero y luego el último.
-  let picking = null; // { bars, from }
+  let picking = null; // { bars, from, keep }; keep = lo que había en pantalla, si se elige desde el concierto
   function openPicker() {
     const notes = pickedNotes();
     if (!notes) return;
     stopListening();
-    picking = { bars: shownHands(pickedBars(notes)), from: null };
     song = []; idx = 0;
     $('setup').classList.add('hidden');
+    showPicker(shownHands(pickedBars(notes)), null);
+    const now = pickedRange(picking.bars);
+    if (now) showPicked(now[0], now[1]);
+    $('score').scrollTop = now ? score.boxes.find((b) => b.last >= now[0]).y - 14 : 0;
+  }
+  function showPicker(bars, keep) {
+    picking = { bars, from: null, keep };
     ['picker', 'lanesPanel'].forEach((id) => $(id).classList.remove('hidden'));
     $('lanesPanel').classList.add('picking');
     document.body.classList.add('picking-bars');
     ['road', 'lanes'].forEach((id) => $(id).classList.add('hidden'));
     $('score').classList.remove('hidden');
     setLive(null, true);
-    drawScore(picking.bars);
-    const now = pickedRange(picking.bars);
-    if (now) showPicked(now[0], now[1]);
-    $('score').scrollTop = now ? score.boxes.find((b) => b.last >= now[0]).y - 14 : 0;
-    $('pickMsg').textContent = 'Señala con el dedo el primer compás que quieres estudiar';
+    score = null;
+    askFirst('');
+    drawScore(bars);
     scrollTo(0, 0);
+  }
+  function askFirst(why) {
+    picking.from = null;
+    if (score) showPicked(0, -1);
+    $('pickEnd').classList.add('hidden');
+    $('pickMsg').textContent = why + (picking.keep ? 'Señala con el dedo el compás donde quieres empezar' : 'Señala con el dedo el primer compás que quieres estudiar');
   }
   function showPicked(from, to) {
     $('scorePicked').innerHTML = score.boxes.filter((b) => b.last >= from && b.first <= to)
@@ -3629,21 +3659,34 @@
     if (!picking.from) {
       picking.from = box;
       showPicked(box.first, box.last);
-      $('pickMsg').textContent = `Empieza en el compás ${picking.bars[box.first].n ?? box.first + 1}. Ahora señala el último (o el mismo, si solo quieres ese)`;
+      $('pickEnd').classList.remove('hidden');
+      $('pickMsg').textContent = `Empieza en el compás ${picking.bars[box.first].n ?? box.first + 1}. Ahora señala el último (o el mismo, si solo quieres ese), o pulsa «Hasta el final»`;
       return;
     }
     const { from } = picking;
-    closePicker();
-    setRange(Math.min(from.first, box.first), Math.max(from.last, box.last));
+    picked(Math.min(from.first, box.first), Math.max(from.last, box.last), true);
   }
-  function closePicker() {
+  function picked(from, to, loop) {
+    if (!picking.keep) { closePicker(); setRange(from, to); return; }
+    if (!picking.bars.slice(from, to + 1).some((b) => b.it.some((it) => !it.c))) { askFirst('Ahí no empieza ninguna nota. '); return; }
+    const { keep } = picking;
+    hidePicker();
+    startStudy([from, to], loop, keep.song);
+  }
+  function hidePicker() {
     picking = score = null;
     $('lanesPanel').classList.remove('picking');
     document.body.classList.remove('picking-bars');
     ['picker', 'lanesPanel'].forEach((id) => $(id).classList.add('hidden'));
+  }
+  function closePicker() {
+    const { keep } = picking;
+    hidePicker();
+    if (keep) { closeStudyPicker(keep); return; }
     $('setup').classList.remove('hidden');
     $('rangeBox').scrollIntoView({ block: 'center' });
   }
+  $('pickEnd').addEventListener('click', () => picked(picking.from.first, picking.bars.length - 1, false));
   $('pickBtn').addEventListener('click', openPicker);
   $('pickCancel').addEventListener('click', closePicker);
 
@@ -4682,14 +4725,16 @@
   const nowPx = () => Math.min(NOW_PX, road.height * 0.35);
   let concert = null;
 
-  async function startConcert() {
+  // back: dónde se dejó antes de ponerse a estudiar un pasaje, para seguir desde ahí.
+  async function startConcert(back = null) {
     if (concert) return;
-    $('concertBtn').disabled = $('conAgainBtn').disabled = true;
+    const buttons = ['concertBtn', 'conAgainBtn', 'stopBtn', 'pauseBtn', 'conRestart', 'studyBack'].map($);
+    buttons.forEach((b) => { b.disabled = true; });
     let part = null;
     try {
       part = await openGame(true);
-    } finally { $('concertBtn').disabled = $('conAgainBtn').disabled = false; }
-    if (!part) { showConcertSetup(); return; }
+    } finally { buttons.forEach((b) => { b.disabled = false; }); }
+    if (!part) { stopMic(); leaveConcert(); showConcertSetup(); return; }
     const speed = concertSpeed(part.back?.rec);
     const slow = (list) => list.map(([at, dur, midi]) => [at / speed, dur / speed, midi]);
     const play = slow(part.back?.play || part.play);
@@ -4729,9 +4774,94 @@
     showBeats();
     idx = bowStart = 0; prevMidi = null; lastFrame = 0;
     renderNote();
+    renderStudy();
     scrollTo(0, 0);
-    concertLoop();
+    if (!back) { concertLoop(); return; }
+    back.results.forEach((res, i) => { if (res && song[i]) { song[i].result = res; markScore(i); } });
+    concert.first = back.first;
+    concert.clickOut.disconnect();
+    resumeConcert(back.at / speed);
   }
+
+  // ---------- Estudiar un pasaje desde el concierto ----------
+  // Se elige con el concierto en pausa o al acabar, sobre la pieza entera y con los fallos a la vista.
+  // El pasaje se repite hasta que se pulse otra cosa; «hasta el final» se toca una vez.
+  function openStudy(bar) {
+    const notes = pickedNotes(), bars = notes && shownHands(pickedBars(notes));
+    if (!bars) return;
+    const keep = { song, idx };
+    const before = bars.slice(rangeNow(bars)?.[0] ?? 0).flatMap((b) => b.it.filter((it) => !it.c).map((it) => it.i));
+    const offset = Math.min(...before);
+    // En pausa, los fallos del concierto; si ya se estaba estudiando, los del pasaje.
+    song.forEach((n, i) => { if (notes[offset + i]) notes[offset + i].result = n.result; });
+    song = notes; idx = concert ? Math.min(notes.length - 1, offset + idx) : Math.max(0, notes.findIndex((n) => n.result && n.result !== 'good'));
+    document.body.classList.remove('inConcert');
+    showGame(false);
+    $('concertSummary').classList.add('hidden');
+    showPicker(bars, keep);
+    const box = bar === undefined ? null : score.boxes.find((b) => b.last >= bar);
+    if (box) pickBar(box);
+  }
+  // Se cancela: todo como estaba.
+  function closeStudyPicker(keep) {
+    ({ song, idx } = keep);
+    if (!concert) { $('concertSummary').classList.remove('hidden'); return; }
+    document.body.classList.add('inConcert');
+    showGame(true);
+    showView(songBars);
+    showBeats();
+    const ms = paused.at - concert.t0;
+    drawRoad(ms - nowPx() / road.scale, ms);
+  }
+  function startStudy(range, loop, was) { // was: las notas que se estaban tocando
+    // En ms de la partitura, para que valga aunque cambie la velocidad.
+    const back = study ? study.back : concert && {
+      at: Math.max(concert.go, paused.at - concert.t0) * concert.speed, first: concert.first, results: was.map((n) => n.result),
+    };
+    if (concert) closeConcert(true);
+    study = { range, loop, round: 1, last: '', lastSong: null, speed: study?.speed, back };
+    renderSpeed();
+    startConcert();
+  }
+  function endStudy() {
+    if (!study || !concert) return;
+    const { back } = study;
+    closeConcert(true);
+    study = null;
+    renderSpeed();
+    startConcert(back);
+  }
+  // Otra vuelta al pasaje, sin salir ni volver a abrir el micro: otra vez la cuenta de entrada y las notas limpias.
+  function nextStudyRound() {
+    cancelAnimationFrame(rafId);
+    const scored = song.filter((n) => n.window);
+    study.lastSong = song.map((n) => ({ ...n }));
+    study.last = `${scored.filter((n) => n.result === 'good').length} de ${scored.length} afinadas`;
+    study.round++;
+    concert.clickOut.disconnect();
+    concert.rec?.audio.pause();
+    song.forEach((n) => { n.result = null; });
+    concert.first = 0; concert.go = -Infinity; idx = 0;
+    road.items.forEach((it) => { it.el?.remove(); it.el = null; });
+    showView(songBars);
+    showBeats();
+    renderStudy();
+    resumeConcert(0, true);
+  }
+  function renderStudy() {
+    const bars = allBars(), can = !!concert && !!paused && bars?.length > 1;
+    $('studyRow').classList.toggle('hidden', !can && !study);
+    $('studyBtn').classList.toggle('hidden', !can);
+    $('studyBtn').textContent = study ? '👆 Otro pasaje' : '👆 Estudiar un pasaje';
+    $('studyBack').classList.toggle('hidden', !study);
+    if (!study) { $('studyMsg').textContent = score ? 'o toca un compás en la partitura' : ''; return; }
+    const [from, to] = study.range.map((b) => bars[b].n ?? b + 1);
+    $('studyMsg').textContent = !study.loop ? `Desde el compás ${from} hasta el final`
+      : `🔁 ${from === to ? `Compás ${from}` : `Compases ${from} a ${to}`}` + (study.last ? ` · La vuelta de antes: ${study.last}` : '');
+  }
+  $('studyBtn').addEventListener('click', () => openStudy());
+  $('conStudyBtn').addEventListener('click', () => openStudy());
+  $('studyBack').addEventListener('click', endStudy);
 
   const metroLevel = () => ($('metro').disabled ? 0 : +$('metro').value);
   function concertSpeed(withRecording) {
@@ -4934,7 +5064,7 @@
       lastFrame = now;
       concertListen(ms - MIC_LAG_MS, dt);
     }
-    if (ms >= concert.end) { finishConcert(); return; }
+    if (ms >= concert.end) { if (study?.loop) nextStudyRound(); else finishConcert(); return; }
     drawRoad(ms - nowPx() / road.scale, ms);
   }
 
@@ -5017,13 +5147,17 @@
     if (concert.rec) { concert.rec.audio.pause(); URL.revokeObjectURL(concert.rec.audio.src); }
     stopOthers();
     concert = null;
-    if (again) return;
+    if (!again) leaveConcert();
+  }
+  function leaveConcert() {
     document.body.classList.remove('inConcert');
     ['game', 'lanesPanel'].forEach((id) => $(id).classList.remove('listening', 'concert'));
     showGame(false);
   }
 
   function showConcertSetup() {
+    study = null;
+    renderSpeed();
     $('concertSummary').classList.add('hidden');
     $('setup').classList.remove('hidden');
   }
@@ -5044,6 +5178,8 @@
 
   // También vale si se para a la mitad: cuenta lo que se ha tocado hasta ahí.
   function finishConcert() {
+    const rounds = study?.lastSong ? study.round - 1 : 0;
+    if (rounds) song = study.lastSong; // de un pasaje repetido, la última vuelta entera
     const scored = song.filter((n) => n.window), done = scored.filter((n) => n.result);
     closeConcert();
     if (!done.length) { showConcertSetup(); return; }
@@ -5055,7 +5191,8 @@
     else if (!stars && done.length < scored.length) $('conTitle').textContent = '¡Buen intento!';
     $('conStars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
     $('conStars').setAttribute('aria-label', `${stars} de 3 estrellas`);
-    $('conHead').textContent = silent ? 'No he oído el violín. Acerca el móvil y prueba otra vez.' : `${good} de ${done.length} notas afinadas y a tiempo.`
+    $('conHead').textContent = silent ? 'No he oído el violín. Acerca el móvil y prueba otra vez.' : (rounds ? `Has repetido el pasaje ${rounds} ${rounds === 1 ? 'vez' : 'veces'}. La última: ` : '')
+      + `${good} de ${done.length} notas afinadas y a tiempo.`
       + (done.length < scored.length ? ` Has parado en la nota ${done.length} de ${scored.length}.` : '')
       + (song.length > scored.length ? ' Las notitas de adorno no cuentan.' : '');
     $('conMap').replaceChildren(...done.map((n) => {
@@ -5070,6 +5207,7 @@
     done.forEach((n) => groups.set(noteKey(n), [...(groups.get(noteKey(n)) || []), n]));
     const bad = (g) => g.filter((n) => n.result !== 'good').length;
     const worst = [...groups.values()].filter(bad).sort((a, b) => bad(b) - bad(a)).slice(0, 3);
+    $('conStudyBtn').classList.toggle('hidden', !(allBars()?.length > 1));
     $('conPractice').classList.toggle('hidden', !worst.length || silent);
     $('conTips').replaceChildren(...worst.map((g) => {
       const li = document.createElement('li');
@@ -5101,6 +5239,7 @@
       concert.rec?.audio.pause();
       stopOthers();
       $('curDetected').textContent = '⏸ En pausa';
+      renderStudy();
       return;
     }
     pluckSrc?.stop(); pluckSrc = null;
@@ -5111,6 +5250,7 @@
   function clearPause() {
     paused = null;
     $('pauseBtn').textContent = '⏸ Pausa';
+    renderStudy();
   }
 
   async function resume() {
@@ -5157,7 +5297,8 @@
 
   // Retrocede unos tiempos y cuenta hasta donde se paró: así da tiempo a colocar el violín y a coger el pulso.
   // Lo que ya tenía resultado lo conserva.
-  function resumeConcert(ms) {
+  // again: otra vuelta desde el principio; la grabación puede haberse acabado.
+  function resumeConcert(ms, again) {
     const go = concert.go = Math.max(concert.go, ms), { beats, lead, rec } = concert;
     const known = go <= 0 || beats.some((b) => b.at >= 0); // si no se sabe cómo son los compases, solo están los de la entrada
     concert.count = known ? beats.map((b) => b.at).filter((at) => at < go - 5).slice(-(go > 0 ? lead : Infinity))
@@ -5172,7 +5313,7 @@
     setClicks(from - 5);
     // La nota que se quedó a medias se escucha entera otra vez.
     song.forEach((n) => { if (n.window && !n.result) { n.hitMs = n.wrongMs = 0; n.readings = []; n.heard = []; n.swing = null; } });
-    if (rec && !rec.audio.ended) {
+    if (rec && (again || !rec.audio.ended)) {
       const want = rec.from + ((from - rec.at) * rec.speed) / 1000, start = Math.max(rec.start, want);
       Object.assign(rec, { from: start, at: from + ((start - want) * 1000) / rec.speed, asked: 0, on: false });
       rec.audio.currentTime = start;
@@ -5392,8 +5533,8 @@
   $('listenBtn').addEventListener('click', listen);
   $('customNotes').addEventListener('input', stopListening);
   $('stopBtn').addEventListener('click', () => (listening ? stopListening() : concert ? finishConcert() : stop()));
-  $('concertBtn').addEventListener('click', startConcert);
-  $('conAgainBtn').addEventListener('click', startConcert);
+  $('concertBtn').addEventListener('click', () => startConcert());
+  $('conAgainBtn').addEventListener('click', () => { if (study) Object.assign(study, { round: 1, last: '', lastSong: null }); startConcert(); });
   $('conRestart').addEventListener('click', () => { if (concert) { closeConcert(true); startConcert(); } });
   $('conBackBtn').addEventListener('click', showConcertSetup);
   $('pauseBtn').addEventListener('click', () => (paused ? resume() : pause()));
