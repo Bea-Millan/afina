@@ -552,11 +552,15 @@
         <label>Armadura desde aquí <select id="edKey"></select></label>
         <label>Compás desde aquí <select id="edTime"></select></label>
       </div>
+      <div class="keys">
+        <label>Negras por minuto desde aquí <input type="number" id="edBarBpm" min="20" max="300" inputmode="numeric"></label>
+        <button id="edBarBpmDel">Quitar este cambio de velocidad</button>
+      </div>
     </div>
     <div class="edTab" data-for="piece">
       <div class="keys">
         <label style="flex-grow: 2">Nombre <input type="text" id="edName" maxlength="80" autocomplete="off" style="font: inherit; color: var(--ink); background: var(--panel2); border: 1px solid #343A5E; border-radius: 10px; min-height: 44px"></label>
-        <label>Negras por minuto <input type="number" id="edBpm" min="20" max="300" inputmode="numeric"></label>
+        <label>Negras por minuto al empezar <input type="number" id="edBpm" min="20" max="300" inputmode="numeric"></label>
       </div>
     </div>
     <div class="keys">
@@ -1780,25 +1784,29 @@
     }
     const saved = study?.speed ?? speeds[$('song').value];
     if (!bars?.length || !notes.length) return { pace, rel: saved?.rel ?? FIRST_SPEED * pace };
-    const from = rangeNow(bars)?.[0] ?? 0, timed = withTempos(bars, notes, piece?.play?.length ? piece.play : pickedPlay(notes));
+    const [from, to] = rangeNow(bars) ?? [0, Infinity], timed = withTempos(bars, notes, piece?.play?.length ? piece.play : pickedPlay(notes));
     const all = timed.flatMap((b, k) => (b.q || []).map(([a, bpm]) => ({ k, a, bpm })));
-    const first = all[0]?.bpm || LISTEN_BPM;
+    const first = all[0]?.bpm || LISTEN_BPM, now = all.findLast((t) => t.k < from || (t.k === from && t.a < 0.01))?.bpm || first;
     return {
-      unit: meterOf(timeAt(bars, from)).unit, bpm: all.findLast((t) => t.k < from || (t.k === from && t.a < 0.01))?.bpm || first,
+      unit: meterOf(timeAt(bars, from)).unit, bpm: now,
       written: !piece || bars.some((b) => b.q) || Math.abs(first - LISTEN_BPM) > 1, first, pace,
-      rel: saved ? (saved.rel * (saved.bpm || first)) / first : FIRST_SPEED * pace,
+      varies: all.some((t) => t.k >= from && t.k <= to && (t.k > from || t.a > 0.01) && Math.abs(t.bpm / now - 1) > 0.01),
+      // Si cambia por el camino se guarda la proporción: conservar las negras del principio aceleraría lo demás.
+      rel: !saved ? FIRST_SPEED * pace : speedVaries(bars) ? saved.rel : (saved.rel * (saved.bpm || first)) / first,
     };
   }
   const UNIT_NAMES = { 4: 'Redonda', 2: 'Blanca', 1: 'Negra', 0.5: 'Corchea', 0.25: 'Semicorchea', 1.5: 'Negra con puntillo', 0.75: 'Corchea con puntillo' };
+  // Si la velocidad cambia por el camino.
+  const speedVaries = (bars) => new Set((bars || []).flatMap((b) => (b.q || []).map(([, bpm]) => Math.round(bpm)))).size > 1;
   function renderSpeed() {
-    const { unit, bpm, written, pace, rel } = pickedSpeed();
+    const { unit, bpm, written, pace, rel, varies } = pickedSpeed();
     const share = `${Math.round((rel / pace) * 100)} %`, whose = pace === 1 ? 'la partitura' : 'la grabación';
     // Sin compases guardados no se sabe qué figura es cada tiempo: se elige el tanto por ciento.
     $('bpmUnit').textContent = unit ? `${UNIT_NAMES[unit] || 'Tiempo'} a` : 'Velocidad (%)';
     $('bpm').value = Math.round(unit ? (bpm * rel) / unit : (rel / pace) * 100);
     const full = Math.round((bpm * pace) / unit);
     $('speedMsg').textContent = !unit ? `100 es la velocidad de ${whose}.`
-      : written || pace !== 1 ? `${whose[0].toUpperCase()}${whose.slice(1)} va a ${full}: esto es el ${share}.`
+      : written || pace !== 1 ? `${whose[0].toUpperCase()}${whose.slice(1)} ${varies ? 'empieza a' : 'va a'} ${full}: esto es el ${share}.${varies ? ' Luego cambia de velocidad ella sola, en la misma proporción.' : ''}`
         : 'La partitura no dice a qué velocidad va: pon la que diga la profesora o el libro.';
   }
   function saveSpeed(rel, first) {
@@ -3379,7 +3387,7 @@
       const prev = cells[cells.length - 1];
       // En el editor cada compás trae ya sus notas y silencios (seq), y no se juntan los vacíos.
       const silent = !bar.seq && !bar.it.length;
-      if (silent && prev?.silent && !(print && bar.w) && !newKey && !newTime && !bar.r && !prev.bar.r) { prev.silent++; prev.last = b; return; }
+      if (silent && prev?.silent && !(print && bar.w) && !bar.q && !newKey && !newTime && !bar.r && !prev.bar.r) { prev.silent++; prev.last = b; return; }
       const items = bar.seq ? bar.seq.map((it, k) => ({ ...it, a: barLength(bar.seq.slice(0, k)), pos: [b, k] })) : barItems(bar);
       const cell = { bar, first: b, last: b, key, newKey: newKey && b > 0, time: newTime ? bar.t : null, silent: silent ? 1 : 0, items, beams: [] };
       cell.beams = beamGroups(cell.items, time.now);
@@ -3413,7 +3421,7 @@
     const paths = [];
     let path = null;
     const spots = [], boxes = [], hits = []; // boxes: dónde está cada compás; hits: en el editor, cada nota y silencio
-    let y = 8, html = '', carry = { hands: hasHands(bars), ties: [], slurs: [] };
+    let y = 8, html = '', carry = { hands: hasHands(bars), ties: [], slurs: [], tempos: speedVaries(bars) };
     lines.forEach((l, k) => {
       const stretch = stretchOf(l, room, k === lines.length - 1);
       const scale = zoom * Math.min(1, room / l.width);
@@ -3516,7 +3524,7 @@
     all.forEach((it) => { art += it.rest ? drawRest(it) : drawNote(it, reach); });
     art += drawCurves(all, carry, from, width, reach, nextLine?.cells[0].items.find((it) => it.p && !it.g), over) + bars.join('');
     art += drawOver(all, reach, over, carry);
-    if (carry.print) {
+    if (carry.print || carry.tempos) {
       art += drawSigns(l, carry, from, width, reach, () => [top, bottom]);
     }
     if (carry.hands) art += drawHands(all, width, reach, top - 6);
@@ -3723,20 +3731,26 @@
   // ---------- La partitura en PDF ----------
   // Las palabras y la velocidad, en una fila encima del renglón; los matices y los reguladores, en otra debajo.
   const DYNAMIC_WIDTHS = { p: 14.6, m: 17.5, f: 14.6, r: 11.1, s: 9.2, z: 9.8, n: 12.3 };
+  // En la pantalla solo salen los cambios de velocidad: la palabra y, en el editor, siempre el número.
+  function tempoSigns({ w = [], q = [] }) {
+    const out = w.filter(([, kind]) => kind === 'b' || kind === 't');
+    if (editing) q.forEach(([a]) => { if (!out.some(([b, kind]) => kind === 't' && Math.abs(b - a) < 0.02)) out.push([a, 't', 1, 0]); });
+    return out.sort((x, y) => x[0] - y[0]);
+  }
   function drawSigns(l, carry, left, right, reach, edges) {
-    const signs = l.cells.flatMap((cell, c) => (cell.bar.w || []).map(([a, kind, ...what]) => {
+    const signs = l.cells.flatMap((cell, c) => (carry.print ? cell.bar.w || [] : tempoSigns(cell.bar)).map(([a, kind, ...what]) => {
       const it = a > 0.01 && cell.items.find((x) => !x.g && x.a >= a - 0.02), end = l.cells[c + 1]?.x0 ?? right;
       return { x: a < 0.01 ? cell.items[0]?.x ?? cell.x0 + 8 : it ? it.x : end - 8, a, kind, what, cell };
     }));
     const [top, bottom] = edges();
     let art = '', until = -Infinity;
     const words = signs.filter((s) => 'bwt'.includes(s.kind)), y = top - 7;
-    words.forEach(({ x, a, kind, what, cell }) => {
+    words.forEach(({ x, a, kind, what, cell }, i) => {
       if (kind === 't') {
         // El número sale de la velocidad guardada, que se puede cambiar en el editor.
         const quarters = what[0] * (what[1] ? 1.5 : 1), bpm = cell.bar.q?.find(([b]) => Math.abs(b - a) < 0.02)?.[1];
         if (!bpm) return;
-        const at = Math.max(x, until + 6), size = 0.6, up = what[0] < 4;
+        const at = Math.max(until + 6, Math.min(x, right - 53)), size = 0.6, up = what[0] < 4;
         art += glyph(what[0] < 2 ? 'h1' : up ? 'h2' : 'h4', at, y - 3, size) + (up ? `<g stroke="currentColor">${line(at + 6.7, y - 3.5, at + 6.7, y - 21, 0.9)}</g>` : '')
           + (what[0] < 1 ? glyph('fu' + Math.min(3, Math.round(Math.log2(1 / what[0]))), at + 6.4, y - 21, size) : '')
           + (what[1] ? `<circle cx="${(at + 11).toFixed(1)}" cy="${(y - 3).toFixed(1)}" r="1.4"/>` : '')
@@ -3745,7 +3759,8 @@
         return;
       }
       const text = String(what[0]), size = kind === 'b' ? 14 : 13, w = textWidth(text, size) * 0.92;
-      const at = Math.max(until + 6, Math.min(x, right - w));
+      const number = words[i + 1]?.kind === 't' && words[i + 1].x === x ? 59 : 0; // que quepa también el número
+      const at = Math.max(until + 6, Math.min(x, right - w - number));
       art += `<text x="${at.toFixed(1)}" y="${y.toFixed(1)}" font-size="${size}" font-style="italic"${kind === 'b' ? ' font-weight="700"' : ''} font-family="Georgia, serif">${escapeXml(text)}</text>`;
       until = at + w;
     });
@@ -3778,7 +3793,7 @@
     });
     carry.wedge = null;
     if (now) { carry.wedge = now.kind; finish(right - 4, true); }
-    if (low.length || carry.wedge || art.includes('<g stroke')) reach(base + 5);
+    if (low.length || carry.wedge) reach(base + 5);
     return art;
   }
 
@@ -4250,7 +4265,11 @@
     if (!saved) { $('err').textContent = 'Para corregir esta partitura, añádela antes otra vez con «Añadir partitura».'; return; }
     if (!await dropDraft(true)) return;
     const bars = structuredClone(saved);
-    if (piece?.play?.length && !bars.some((b) => b.q)) guessTempos(bars, notes, piece.play);
+    if (piece?.play?.length && !bars.some((b) => b.q)) {
+      guessTempos(bars, notes, piece.play);
+      const first = bars.find((b) => b.q); // la primera vale desde el principio, aunque empiece con silencios
+      if (first && first !== bars[0]) { bars[0].q = [[0, first.q[0][1]]]; delete first.q; }
+    }
     // Lo que viene con la app no se toca: se guarda una copia.
     const mine = pieces.includes(piece);
     const name = piece?.name || $('song').selectedOptions[0].text.replace('…', '');
@@ -4472,6 +4491,8 @@
     $('edKey').value = inForce(b, 'k', 0);
     if (document.activeElement !== $('edName')) $('edName').value = editing.name;
     if (document.activeElement !== $('edBpm')) $('edBpm').value = Math.round(bars.find((x) => x.q)?.q[0][1] || LISTEN_BPM);
+    if (document.activeElement !== $('edBarBpm')) $('edBarBpm').value = Math.round(tempoAt(b));
+    can('edBarBpmDel', b > 0 && bar.q);
     const hands = new Set(tab === 'hand' ? handGroup().map((x) => x.h || (hasHands(bars) ? handOf(x) : 0)) : []);
     document.querySelectorAll('#editor [data-hand]').forEach((el) => el.classList.toggle('on', hands.size === 1 && hands.has(+el.dataset.hand)));
     can('edUndo', editing.undo.length); can('edRedo', editing.redo.length);
@@ -4827,6 +4848,29 @@
     });
   }
 
+  // La velocidad con la que empieza el compás b.
+  const tempoAt = (b) => editing.bars[b].q?.find(([a]) => a < 0.01)?.[1] ?? editing.bars.slice(0, b).findLast((x) => x.q)?.q.at(-1)[1]
+    ?? editing.bars.find((x) => x.q)?.q[0][1] ?? LISTEN_BPM;
+  // Cambia la velocidad desde el compás elegido hasta el siguiente cambio.
+  function setTempoHere(bpm) {
+    if (!(bpm >= 20 && bpm <= 300)) { say('Pon un número entre 20 y 300.', true); return; }
+    change(() => {
+      const { bars, sel: [b] } = editing, bar = bars[b];
+      if (Math.round(tempoAt(b)) === bpm) return false;
+      if (b && !(bars[0].q?.[0][0] < 0.01)) bars[0].q = [[0, tempoAt(0)], ...(bars[0].q || [])]; // lo de antes se queda como estaba
+      bar.q = [[0, bpm], ...(bar.q || []).filter(([a]) => a >= 0.01)];
+      if (!bar.w?.some(([a, kind]) => a < 0.01 && 'bt'.includes(kind))) bar.w = [[0, 't', 1, 0], ...(bar.w || [])]; // para el PDF
+    });
+  }
+  function removeTempo() {
+    change(() => {
+      const bar = editing.bars[editing.sel[0]];
+      delete bar.q;
+      const w = (bar.w || []).filter(([, kind]) => kind !== 't');
+      if (w.length) bar.w = w; else delete bar.w;
+    });
+  }
+
   // ----- Oír desde el compás elegido
   async function startPreview() {
     if (preview) { stopPreview(); return; }
@@ -4912,6 +4956,8 @@
   $('edTime').addEventListener('change', () => setTime($('edTime').value.split('/').map(Number)));
   $('edName').addEventListener('change', () => change(() => { editing.name = $('edName').value; }));
   $('edBpm').addEventListener('change', () => setTempo(Math.round(+$('edBpm').value)));
+  $('edBarBpm').addEventListener('change', () => setTempoHere(Math.round(+$('edBarBpm').value)));
+  onTap('edBarBpmDel', removeTempo);
   onTap('edUndo', () => travel(true)); onTap('edRedo', () => travel(false));
   onTap('edPlay', startPreview); onTap('edQuit', quitEditor); onTap('edSave', saveEditor);
 
@@ -4923,7 +4969,7 @@
     const ctrl = e.ctrlKey || e.metaKey, key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     let el = null, octave = 0;
     if (ctrl) {
-      if (key === 's') { if (document.activeElement === $('edName') || document.activeElement === $('edBpm')) document.activeElement.blur(); el = $('edSave'); }
+      if (key === 's') { if (document.activeElement === $('edName') || document.activeElement === $('edBpm') || document.activeElement === $('edBarBpm')) document.activeElement.blur(); el = $('edSave'); }
       else if (e.target.matches('input, select')) return;
       else if (key === 'z') el = $(e.shiftKey ? 'edRedo' : 'edUndo');
       else if (key === 'y') el = $('edRedo');
