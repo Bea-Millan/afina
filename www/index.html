@@ -325,6 +325,7 @@
     <ol id="webSteps">
       <li><b>De la tablet aquí.</b> En la app, dentro de «🎼 Añadir y corregir partituras», pulsa «📤 Pasar al ordenador». Con ese archivo, pulsa aquí «Añadir partitura». También puedes añadir un MusicXML.</li>
       <li><b>Corrige.</b> Elige la pieza y pulsa «✏️ Corregir esta partitura».</li>
+      <li><b>En papel.</b> «📄 Sacar en PDF» hace un PDF de la pieza elegida, con la posición de la mano encima de las notas. Sirve también para un MusicXML recién añadido, sin corregir nada.</li>
       <li><b>De aquí a la tablet.</b> Pulsa «💾 Descargar», pasa el archivo a la tablet y ábrelo en la app con «Añadir partitura».</li>
     </ol>
     <p class="muted" style="margin: 10px 0 0">Las partituras se quedan en este navegador y no se suben a ningún sitio. Si borras sus datos, se pierden: descarga las que quieras conservar.</p>
@@ -392,6 +393,7 @@
         <button id="importBtn">Añadir partitura</button>
         <button id="editBtn">✏️ Corregir esta partitura</button>
         <button id="newBtn">📝 Escribir una nueva</button>
+        <button id="pdfBtn" class="hidden">📄 Sacar en PDF</button>
         <button id="sendBtn" class="hidden"></button>
         <button id="sendAllBtn" class="hidden"></button>
         <button id="delPieceBtn" class="hidden">Quitar esta partitura</button>
@@ -931,6 +933,7 @@
         else if (now > 1 && lines[0] > OPEN_LINES[0] && lines[0] - OPEN_LINES[0] < now) now = 1;
         it.h = now;
         if (marks.length === 1 && it.p.length === 1 && !it.c) it.f = marks[0][1];
+        else if (marks.length && !it.c) it.n = [...marks].sort((a, b) => a[0] - b[0]).map(([, f]) => f); // los de una doble cuerda, para el PDF
       });
       if (said.length) { now = said.at(-1)[1]; fixed = true; }
     });
@@ -1086,6 +1089,9 @@
     return { y: [4, 2, 1, 0.5, 0.25, 0.125].find((y) => y <= d) || 0.0625, o: 0 };
   }
 
+  // Signos que solo salen en el PDF, de abajo arriba: acento, marcado, raya, armónico y calderón.
+  const OVER_MARKS = [['articulations > accent', 'a'], ['articulations > strong-accent', 'm'], ['articulations > tenuto', 'l'], ['technical > harmonic', 'o'], ['fermata', 'c']];
+
   function drawItem(notes, divisions, nextStart, id) {
     const n = notes.find((x) => x.beam) || notes[0];
     const start = n.start, end = Math.min(n.end, nextStart ?? Infinity);
@@ -1102,6 +1108,8 @@
     if (mark) it.m = mark;
     const bow = notes.map((x) => x.bow).join('')[0];
     if (bow) it.v = bow;
+    const over = OVER_MARKS.map(([, c]) => c).filter((c) => notes.some((x) => x.over.includes(c))).join('');
+    if (over) it.w = over;
     return it;
   }
 
@@ -1151,8 +1159,27 @@
       return h >= 1 && h <= MAX_HAND ? h : null;
     };
 
+    // Lo que solo se escribe en el PDF: matices, reguladores, palabras y la velocidad. { pos, staff, all: vale para todas las partes, sign }
+    const readDynamics = (el, pos, staff) => [...el.children]
+      .map((d) => (d.tagName === 'other-dynamics' ? d.textContent : d.tagName).trim().toLowerCase())
+      .filter((d) => /^[pmfrszn]+$/.test(d)).map((d) => ({ pos, staff, sign: ['d', d] }));
+    const readSigns = (el, pos) => {
+      const staff = text(el, 'staff'), out = [], tempo = !!el.querySelector('metronome') || readTempo(el) > 0;
+      el.querySelectorAll('direction-type > *').forEach((x) => {
+        if (x.tagName === 'dynamics') out.push(...readDynamics(x, pos, staff));
+        else if (x.tagName === 'wedge') { const w = { crescendo: 'c', diminuendo: 'd', stop: 'x' }[x.getAttribute('type')]; if (w) out.push({ pos, staff, sign: ['r', w] }); }
+        else if (x.tagName === 'words' || x.tagName === 'rehearsal') {
+          const words = x.textContent.replace(/[<>&"'\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+          if (words && !readHandText(words)) out.push({ pos, staff, all: tempo, sign: [tempo || x.tagName === 'rehearsal' ? 'b' : 'w', words] });
+        } else if (x.tagName === 'metronome' && x.querySelector('per-minute') && TYPES[text(x, 'beat-unit')]) {
+          out.push({ pos, staff, all: true, sign: ['t', TYPES[text(x, 'beat-unit')], x.querySelector('beat-unit-dot') ? 1 : 0] });
+        }
+      });
+      return out;
+    };
+
     const readMeasure = (measure) => {
-      const events = [], tempos = [], hands = [];
+      const events = [], tempos = [], hands = [], signs = [];
       let pos = 0, length = 0;
       [...measure.children].forEach((el) => {
         const dur = parseFloat(text(el, 'duration')) || 0;
@@ -1163,6 +1190,7 @@
           if (bpm > 0) tempos.push({ pos, bpm });
           const hand = [...el.querySelectorAll('words')].map((w) => readHandText(w.textContent)).find(Boolean);
           if (hand) hands.push({ pos, hand, staff: text(el, 'staff') });
+          readSigns(el, pos).forEach((x) => signs.push(x));
         } else if (el.tagName === 'note') {
           const chord = child(el, 'chord'), pitch = child(el, 'pitch');
           const marks = child(el, 'notations'), slurs = [...(marks?.children || [])].filter((c) => c.tagName === 'slur').map((c) => c.getAttribute('type'));
@@ -1178,15 +1206,17 @@
             slurIn: slurs.filter((t) => t === 'start').length, slurOut: slurs.filter((t) => t === 'stop').length,
             mark: marks?.querySelector('trill-mark') ? 't' : marks?.querySelector('staccato') ? 's' : '',
             bow: marks?.querySelector('technical > down-bow') ? 'd' : marks?.querySelector('technical > up-bow') ? 'u' : '',
+            over: OVER_MARKS.filter(([tag]) => marks?.querySelector(tag)).map(([, c]) => c).join(''),
             finger: parseInt(marks?.querySelector('technical > fingering')?.textContent, 10),
             string: parseInt(marks?.querySelector('technical > string')?.textContent, 10),
             ...(pitch && readPitch(pitch)),
           });
+          marks?.querySelectorAll('dynamics').forEach((d) => signs.push(...readDynamics(d, start, text(el, 'staff'))));
           if (!chord) pos += dur;
         }
         length = Math.max(length, pos);
       });
-      return { events, tempos, hands, length };
+      return { events, tempos, hands, signs, length };
     };
 
     const read = [...doc.documentElement.children].filter((p) => p.tagName === 'part').map((part) => {
@@ -1214,11 +1244,11 @@
     const staffOf = (e) => e.staff || '1';
     const tracks = read.flatMap(({ name, measures }, i) => {
       const staves = [...new Set(measures.flatMap((m) => m.events.filter((e) => e.tok).map(staffOf)))].sort((a, b) => a - b);
-      return staves.map((staff, k) => ({ name: name || `Parte ${i + 1}`, measures, staff, first: !k }));
-    }).map(({ name, measures, staff, first }) => {
+      return staves.map((staff, k) => ({ name: name || `Parte ${i + 1}`, measures, staff, first: !k, others: read.filter((p) => p.measures !== measures) }));
+    }).map(({ name, measures, staff, first, others }) => {
       const out = [], cues = [], sounds = [], cueSounds = [], tempos = [], bars = [];
       let last = [];
-      measures.forEach(({ measure, divisions: written, events: all, tempos: marks, hands, length }, m) => {
+      measures.forEach(({ measure, divisions: written, events: all, tempos: marks, hands, signs, length }, m) => {
         const barStart = barStarts[m], barLen = barStarts[m + 1] - barStart; // en negras
         const divisions = Math.max(written, barLen ? length / barLen : 0); // más si hay que apretarlo
         const beat = (pos) => barStart + pos / divisions;
@@ -1269,6 +1299,14 @@
         if (repeats) bar.r = repeats;
         const said = hands.filter((x) => (x.staff || '1') === staff).map((x) => [x.pos / divisions, x.hand]);
         if (said.length) bar.hh = said;
+        // La velocidad suele estar escrita solo en la parte de arriba.
+        const shown = signs.filter((x) => x.all || (x.staff || '1') === staff).map((x) => [x.pos / divisions, ...x.sign]);
+        if (!signs.some((x) => x.all)) {
+          const other = others.map((p) => p.measures[m]).find((x) => x?.signs.some((y) => y.all));
+          if (other) shown.unshift(...other.signs.filter((x) => x.all).map((x) => [x.pos / other.divisions, ...x.sign]));
+        }
+        const sheet = [...new Map(shown.map((x) => [JSON.stringify(x), x])).values()].sort((a, b) => a[0] - b[0]);
+        if (sheet.length) bar.w = sheet;
         const fingers = (notes) => {
           const ff = notes.filter((n) => n.finger >= 0 && n.finger <= 4).map((n) => [n.line, n.finger, n.string, n.midi]);
           return ff.length ? { ff } : {};
@@ -1577,6 +1615,7 @@
     const piece = pickedPiece();
     $('delPieceBtn').classList.toggle('hidden', !pieces.includes(piece));
     $('sendBtn').classList.toggle('hidden', !pieces.includes(piece));
+    $('pdfBtn').classList.toggle('hidden', !piece?.score);
     $('sendBtn').textContent = WEB ? '💾 Descargar' : '📤 Pasar al ordenador';
     $('sendAllBtn').classList.toggle('hidden', pieces.length < (pieces.includes(piece) ? 2 : 1));
     $('sendAllBtn').textContent = `${WEB ? '💾 Descargar' : '📤 Pasar'} todas mis partituras (${pieces.length})`;
@@ -1949,20 +1988,27 @@
   // Un archivo con las piezas tal como se guardan aquí: no pierde correcciones, posiciones ni las otras partes.
   const pieceData = ({ name, text, play, score, back, format, edited }) => ({ name, text, play, score, back, format, edited });
   const downloads = WEB && window.claude?.use ? window.claude.use('downloads').catch(() => null) : null;
+  const fileName = (name) => name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 80);
+  // Saca un archivo: en la app, con «Compartir»; en el ordenador, lo descarga.
+  async function saveFile(name, blob) {
+    const share = window.Capacitor?.Plugins?.Compartir;
+    if (share) {
+      const url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
+      await share.archivo({ name, base64: url.slice(url.indexOf(',') + 1), type: blob.type });
+      return;
+    }
+    const saver = await downloads;
+    if (saver) { await saver.save({ filename: name, data: blob }); return; }
+    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  }
   async function sendPieces(list) {
     const data = JSON.stringify({ afina: 'partituras', pieces: list.map(pieceData) });
-    const one = list.length === 1 && list[0].name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 80);
-    const name = one ? `Afina - ${one}.json` : 'Partituras de Afina.json';
-    const share = window.Capacitor?.Plugins?.Compartir;
+    const name = list.length === 1 && list[0].name ? `Afina - ${fileName(list[0].name)}.json` : 'Partituras de Afina.json';
     try {
-      if (share) { await share.archivo({ name, data }); return; }
-      const saver = await downloads;
-      if (saver) await saver.save({ filename: name, data });
-      else {
-        const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([data], { type: 'application/json' })), download: name });
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-      }
+      await saveFile(name, new Blob([data], { type: 'application/json' }));
+      if (window.Capacitor?.Plugins?.Compartir) return;
       $('importMsg').textContent = `Descargado «${name}». Pásalo a la tablet y ábrelo en Afina con «Añadir partitura».`;
     } catch (e) {
       $('importMsg').textContent = e?.code === 'declined' ? '' : 'No he podido sacar el archivo. Prueba otra vez.';
@@ -3186,6 +3232,17 @@
     't7': 'M421 -204C421 -231 421 -244 404 -244C403 -244 387 -240 383 -233C376 -221 362 -164 337 -164C312 -164 265 -249 182 -249C124 -249 109 -226 95 -213C81 -200 75 -196 68 -195C60 -195 47 -209 42 -219C40 -223 35 -226 30 -226C25 -226 20 -223 20 -214V-49C20 -49 21 -33 31 -33C39 -33 42 -42 46 -53C56 -78 69 -136 114 -136C154 -136 202 -61 260 -61C288 -61 302 -76 310 -82C313 -84 317 -86 319 -86C323 -86 325 -83 326 -77C326 -49 249 7 189 78C151 122 120 180 120 219C120 240 120 250 139 250C157 250 179 241 204 241C229 241 276 250 286 250C296 250 302 242 302 213C302 46 421 -97 421 -200Z',
     't8': 'M334 -36C370 -59 394 -92 394 -142C394 -244 247 -259 220 -259C104 -259 25 -206 25 -122C25 -53 64 -16 112 11C60 36 20 69 20 132C20 219 110 259 209 259C309 259 416 216 416 81C416 21 381 -12 334 -36ZM282 -59C202 -87 117 -104 117 -167C117 -209 174 -230 218 -230C250 -230 335 -214 335 -144C335 -104 315 -78 282 -59ZM205 226C138 226 77 192 77 127C77 87 112 50 156 33C229 65 303 86 303 152C303 192 272 226 205 226Z',
     't9': 'M129 81C87 81 49 114 49 157C49 161 49 164 50 168C60 232 138 249 192 249C268 248 339 211 375 143C397 101 414 48 414 1V-3C413 -49 405 -101 383 -141C342 -215 293 -251 209 -251C164 -251 114 -244 78 -215C43 -187 20 -142 20 -97C20 -19 94 48 171 48C203 48 236 36 262 13C264 11 266 11 268 11C274 11 277 19 277 35C274 220 215 225 194 225C174 225 161 220 161 210C161 196 180 184 186 172C191 163 193 153 193 143C193 128 188 113 178 102C171 89 142 81 129 81ZM212 0C180 0 153 -50 153 -112C153 -174 180 -224 212 -224C244 -224 270 -174 270 -112C270 -50 244 0 212 0Z',
+    // Solo en el PDF: matices, calderón y acentos.
+    'dp': 'M274 -274C243 -274 221 -264 203 -248C189 -236 186 -228 182 -228C177 -228 180 -235 171 -252C164 -264 149 -273 123 -273C64 -273 32 -231 1 -174C-4 -165 -6 -160 -6 -155C-6 -148 -1 -144 5 -144C12 -144 16 -150 21 -159C50 -209 70 -235 88 -235C96 -235 99 -230 99 -223C99 -215 96 -205 93 -198L-30 107C-33 115 -35 117 -45 117H-76C-85 117 -89 121 -89 130C-89 138 -85 142 -77 142H116C125 142 129 138 129 129C129 121 125 117 117 117H77C71 117 68 117 68 114C68 113 69 110 70 107L115 -5C117 -10 119 -17 124 -17C129 -17 132 -7 148 1C162 8 175 10 192 10C288 10 366 -90 366 -185C366 -243 330 -274 274 -274ZM247 -237C264 -237 270 -222 270 -200C270 -151 217 -24 169 -24C152 -24 144 -35 144 -56C144 -77 152 -97 163 -125L183 -174C197 -208 223 -237 247 -237Z',
+    'dm': 'M367 -274C338 -274 315 -260 299 -243C289 -233 288 -229 284 -229C279 -229 282 -237 276 -250C270 -263 257 -274 232 -274C203 -274 180 -260 164 -243C154 -233 153 -229 149 -229C144 -229 147 -236 141 -250C135 -263 121 -273 102 -273C49 -273 18 -230 -13 -174C-18 -165 -20 -160 -20 -155C-20 -148 -15 -144 -9 -144C-2 -144 1 -149 6 -157C36 -208 56 -235 74 -235C82 -235 85 -230 85 -223C85 -215 82 -205 79 -198L6 -17C4 -12 3 -9 3 -6C3 -2 6 0 14 0H63C72 0 75 -2 79 -12L144 -174C156 -203 177 -224 199 -224C211 -224 214 -218 214 -210C214 -198 210 -187 204 -173C204 -172 203 -172 141 -17C139 -12 138 -9 138 -6C138 -2 141 0 149 0H198C207 0 210 -2 214 -12L279 -174C291 -203 312 -224 334 -224C346 -224 349 -218 349 -210C349 -175 287 -72 287 -30C287 -4 303 10 332 10C370 10 405 -18 437 -71C443 -81 446 -87 446 -92C446 -98 442 -101 437 -101C430 -101 427 -96 422 -88C403 -58 384 -34 371 -34C365 -34 363 -37 363 -43C363 -78 421 -165 421 -220C421 -245 408 -274 367 -274Z',
+    'df': 'M16 -264C5 -264 0 -259 0 -248C0 -238 5 -233 15 -233H73C79 -233 81 -233 81 -229C81 -227 80 -224 79 -219L16 0C-12 98 -30 130 -70 130C-83 130 -88 126 -88 121C-88 113 -79 118 -64 108C-52 100 -44 87 -44 71C-44 45 -62 30 -89 30C-119 30 -141 54 -141 85C-141 129 -108 152 -66 152C10 152 57 101 112 -12C141 -73 163 -135 187 -220L188 -221C188 -224 196 -233 201 -233H266C277 -233 282 -238 282 -249C282 -259 277 -264 267 -264H207C200 -264 197 -264 197 -269C197 -272 198 -275 199 -281C219 -368 241 -421 291 -421C299 -421 307 -419 307 -413C307 -407 302 -408 291 -403C278 -397 270 -383 270 -365C270 -337 290 -323 315 -323C341 -323 364 -340 364 -377C364 -414 341 -444 278 -444C181 -444 127 -375 94 -279C89 -264 88 -264 74 -264Z',
+    'dr': 'M225 -274C199 -274 178 -260 163 -243C154 -233 153 -229 149 -229C144 -229 148 -234 141 -250C135 -263 121 -273 101 -273C52 -273 19 -234 -13 -174C-18 -165 -20 -160 -20 -155C-20 -148 -15 -144 -9 -144C-2 -144 2 -149 6 -157C36 -209 56 -235 74 -235C82 -235 85 -230 85 -223C85 -215 82 -205 79 -198L6 -17C4 -12 3 -9 3 -6C3 -2 6 0 14 0H63C72 0 75 -2 79 -12L144 -174C157 -207 189 -244 211 -244C217 -244 221 -242 221 -238C221 -229 199 -226 199 -198C199 -178 214 -166 235 -166C259 -166 277 -186 277 -221C277 -250 262 -274 225 -274Z',
+    'ds': 'M147 -273C88 -273 47 -243 47 -190C47 -155 66 -136 101 -112C130 -92 139 -79 139 -59C139 -37 120 -14 88 -14C63 -14 46 -22 46 -29C46 -34 52 -32 63 -39C72 -45 77 -55 77 -68C77 -88 60 -101 41 -101C17 -101 0 -81 0 -54C0 -21 34 10 87 10C152 10 202 -25 202 -83C202 -111 192 -132 153 -161C117 -188 105 -199 105 -218C105 -234 117 -251 148 -251C165 -251 179 -247 179 -240C179 -236 174 -236 167 -231C161 -226 157 -218 157 -207C157 -187 172 -175 192 -175C216 -175 229 -194 229 -213C229 -250 198 -273 147 -273Z',
+    'dz': 'M231 -268C223 -268 218 -265 207 -262C196 -259 180 -257 166 -257C106 -257 77 -266 65 -266C55 -266 50 -262 47 -253L23 -183C21 -177 20 -172 20 -168C20 -161 25 -158 31 -158C38 -158 42 -164 46 -173L56 -194C59 -200 61 -206 67 -206C71 -206 88 -203 117 -203C135 -203 149 -210 155 -210C159 -210 137 -188 136 -187L-18 -31C-26 -23 -30 -19 -30 -11C-30 -4 -25 1 -17 1C-8 1 -2 -7 3 -11C11 -17 19 -21 27 -21C55 -21 75 10 124 10C180 10 206 -30 206 -71C206 -102 188 -115 170 -115C152 -115 137 -101 137 -80C137 -61 150 -50 164 -50C174 -50 177 -55 180 -55C182 -55 183 -54 183 -52C183 -50 181 -46 179 -42C175 -35 168 -31 159 -31C129 -31 120 -66 81 -66C68 -66 62 -60 59 -60C59 -60 66 -72 71 -77L231 -235C239 -243 244 -249 244 -257C244 -264 238 -268 231 -268Z',
+    'dn': 'M229 -274C200 -274 177 -260 161 -243C151 -233 150 -229 146 -229C141 -229 144 -236 138 -250C132 -263 118 -273 99 -273C46 -273 15 -230 -16 -174C-21 -165 -23 -160 -23 -155C-23 -148 -18 -144 -12 -144C-5 -144 -2 -149 3 -157C33 -208 53 -235 71 -235C79 -235 82 -230 82 -223C82 -215 79 -205 76 -198L3 -17C1 -12 0 -9 0 -6C0 -2 3 0 11 0H60C69 0 72 -2 76 -12L141 -174C153 -203 174 -224 196 -224C208 -224 211 -218 211 -210C211 -175 149 -72 149 -30C149 -4 165 10 194 10C232 10 267 -18 299 -71C305 -81 308 -87 308 -92C308 -98 304 -101 299 -101C292 -101 289 -96 284 -88C265 -58 246 -34 233 -34C227 -34 225 -37 225 -43C225 -78 283 -165 283 -220C283 -245 270 -274 229 -274Z',
+    'fermata': 'M302 -221C515 -221 558 -63 568 -25C569 -22 569 -19 570 -18C577 -4 581 3 591 3C600 3 605 -1 605 -11C605 -14 605 -17 604 -21C542 -327 333 -329 304 -329C272 -329 65 -327 4 -21C3 -17 3 -13 3 -10C3 0 8 3 16 3C25 3 30 -4 36 -18C37 -19 38 -23 39 -27C51 -68 96 -221 302 -221ZM358 -52C358 -81 333 -106 303 -106C274 -106 249 -81 249 -52C249 -22 274 3 303 3C333 3 358 -22 358 -52Z',
+    'accent': 'M326 -105C339 -108 339 -115 339 -123C339 -131 339 -137 326 -141L26 -243C22 -244 18 -245 17 -245C8 -245 5 -239 2 -231C1 -227 0 -224 0 -221C0 -216 3 -211 14 -207C14 -207 230 -134 240 -130C245 -129 247 -126 247 -123C247 -120 245 -118 239 -116C228 -113 14 -40 14 -40C3 -35 0 -30 0 -25C0 -22 1 -19 2 -16C5 -9 9 -1 16 -1C17 -1 19 -1 20 -2Z',
+    'marcato': 'M126 -247C123 -251 120 -253 116 -253C109 -253 106 -247 106 -247L0 -16C-1 -14 -1 -13 -1 -11C-1 -6 1 -1 6 0C7 1 10 1 11 1C15 1 20 -1 22 -6C22 -6 76 -125 78 -129C79 -131 80 -132 82 -132C84 -132 86 -131 88 -129C89 -125 145 -6 145 -6C148 -2 152 0 156 0H224C231 -1 235 -5 235 -11C235 -13 235 -15 234 -16Z',
   };
   // Todo se mide en décimas de espacio: entre dos líneas del pentagrama hay 10.
   const FA5 = 38;             // línea de arriba: y = 0. Cada nota más grave baja 5.
@@ -3264,10 +3321,8 @@
     return groups.map((g) => g.filter(small)).filter((g) => g.length > 1);
   }
 
-  // Coloca los compases en renglones que quepan a lo ancho y los dibuja.
-  function drawScore(bars) {
-    const width = $('score').clientWidth, zoom = width < 520 ? 0.9 : 1.1;
-    const room = width / zoom - 16;
+  // Reparte los compases en renglones que quepan en room. print = para el PDF, que además lleva lo de bar.w.
+  function scoreLines(bars, room, print) {
     const time = { now: [4, 4] };
     let key = 0;
     const cells = [];
@@ -3278,7 +3333,7 @@
       const prev = cells[cells.length - 1];
       // En el editor cada compás trae ya sus notas y silencios (seq), y no se juntan los vacíos.
       const silent = !bar.seq && !bar.it.length;
-      if (silent && prev?.silent && !newKey && !newTime && !bar.r && !prev.bar.r) { prev.silent++; prev.last = b; return; }
+      if (silent && prev?.silent && !(print && bar.w) && !newKey && !newTime && !bar.r && !prev.bar.r) { prev.silent++; prev.last = b; return; }
       const items = bar.seq ? bar.seq.map((it, k) => ({ ...it, a: barLength(bar.seq.slice(0, k)), pos: [b, k] })) : barItems(bar);
       const cell = { bar, first: b, last: b, key, newKey: newKey && b > 0, time: newTime ? bar.t : null, silent: silent ? 1 : 0, items, beams: [] };
       cell.beams = beamGroups(cell.items, time.now);
@@ -3286,7 +3341,6 @@
       cells.push(cell);
     });
 
-    const clefWidth = (cell) => 34 + Math.abs(cell.key) * 9;
     const lines = [];
     cells.forEach((cell) => {
       const cur = lines[lines.length - 1];
@@ -3295,6 +3349,19 @@
         lines.push({ cells: [cell], width: clefWidth(cell) + cell.width });
       }
     });
+    return lines;
+  }
+  const clefWidth = (cell) => 34 + Math.abs(cell.key) * 9;
+  // Cuánto se estira un renglón para llegar al margen. El último no se estira del todo si es corto.
+  function stretchOf(l, room, last) {
+    const free = room - l.width, loose = l.cells.reduce((t, c) => t + c.loose, 0);
+    return free < 0 || !loose ? 0 : last ? Math.min(free / loose, 0.5) : free / loose;
+  }
+
+  function drawScore(bars) {
+    const width = $('score').clientWidth, zoom = width < 520 ? 0.9 : 1.1;
+    const room = width / zoom - 16;
+    const lines = scoreLines(bars, room);
 
     // paths: por dónde pasa la raya mientras dura cada nota, contando ligaduras y silencios: [{ d: negras desde que empieza, x, line, … }, …]
     const paths = [];
@@ -3302,10 +3369,7 @@
     const spots = [], boxes = [], hits = []; // boxes: dónde está cada compás; hits: en el editor, cada nota y silencio
     let y = 8, html = '', carry = { hands: hasHands(bars), ties: [], slurs: [] };
     lines.forEach((l, k) => {
-      const free = room - l.width;
-      const loose = l.cells.reduce((t, c) => t + c.loose, 0);
-      // El último renglón no se estira del todo si es corto.
-      const stretch = free < 0 || !loose ? 0 : k === lines.length - 1 ? Math.min(free / loose, 0.5) : free / loose;
+      const stretch = stretchOf(l, room, k === lines.length - 1);
       const scale = zoom * Math.min(1, room / l.width);
       const art = drawLine(l, clefWidth(l.cells[0]), stretch, carry, lines[k + 1]);
       const top = y - art.top * scale;
@@ -3364,7 +3428,7 @@
 
   function drawLine(l, from, stretch, carry, nextLine) {
     let x = from, top = -22, bottom = 50, art = '';
-    const spots = [], all = [], isLast = !nextLine;
+    const spots = [], all = [], isLast = !nextLine, over = []; // over: lo que hay por encima de las notas, para que el PDF no escriba encima
     const reach = (a) => { top = Math.min(top, a); bottom = Math.max(bottom, a); };
     const drawKey = (key, at) => (key > 0 ? KEY_SHARPS.slice(0, key) : KEY_FLATS.slice(0, -key)).map((p, k) => glyph(key > 0 ? 'a1' : 'a-1', at + k * 9, lineY(p))).join('');
     const bars = [];
@@ -3395,7 +3459,7 @@
           if (it.i !== undefined && !it.c) spots[it.i] = { x: it.x + 6, ...around(it) };
         });
         art += drawBeams(cell, reach);
-        art += drawTuplets(cell.items, reach);
+        art += drawTuplets(cell.items, reach, over);
         if (cell.bar.r?.includes('b')) { bars.push(`<circle cx="${x - 1}" cy="15" r="2"/><circle cx="${x - 1}" cy="25" r="2"/>`); x += 8; }
       }
       art += `<g stroke="currentColor">${line(x, 0, x, 40, cell.bar.r?.includes('b') ? 2.5 : 1.2)}</g>`;
@@ -3404,7 +3468,11 @@
     if (isLast) art += `<rect x="${x + 2.5}" y="0" width="4" height="40"/>`;
     const width = x + (isLast ? 6 : 0);
     all.forEach((it) => { art += it.rest ? drawRest(it) : drawNote(it, reach); });
-    art += drawCurves(all, carry, from, width, reach, nextLine?.cells[0].items.find((it) => it.p && !it.g)) + bars.join('');
+    art += drawCurves(all, carry, from, width, reach, nextLine?.cells[0].items.find((it) => it.p && !it.g), over) + bars.join('');
+    if (carry.print) {
+      art += drawOver(all, reach, over);
+      art += drawSigns(l, carry, from, width, reach, () => [top, bottom]);
+    }
     if (carry.hands) art += drawHands(all, width, reach, top - 6);
     const staff = [0, 10, 20, 30, 40].map((h) => line(0, h, width, h, 0.9)).join('');
     return { html: `<g stroke="currentColor" opacity=".6">${staff}</g>${art}`, top: top - 4, bottom: bottom + 4, spots, width, items: all };
@@ -3466,7 +3534,7 @@
     return art;
   }
 
-  function drawTuplets(items, reach) {
+  function drawTuplets(items, reach, over) {
     let art = '', group = [], sum = 0;
     items.filter((it) => !it.g).forEach((it) => {
       if (!it.u) { group = []; sum = 0; return; }
@@ -3481,6 +3549,7 @@
         : Math.min(-6, ...notes.map((x) => (x.stemEnd ?? highest(x) - STEM) - 5));
       art += `<text x="${mid}" y="${y}" font-size="13" font-style="italic" font-weight="700" text-anchor="middle" font-family="Georgia, serif">${it.u}</text>`;
       reach(below ? y + 3 : y - 12);
+      if (!below) over.push({ from: mid - 6, to: mid + 6, y: () => y - 11 });
       group = []; sum = 0;
     });
     return art;
@@ -3520,18 +3589,20 @@
     if (it.m === 't') {
       const y = Math.min(-6, highest(it) - 9, up ? (it.tip ?? 0) - 5 : 0);
       art += glyph('tr', it.x - 4, y);
+      it.roof = y - 17;
       reach(y - 16);
     }
     if (it.v) {
       const y = Math.min(-6, highest(it) - 9, up ? (it.tip ?? 0) - 5 : 0) - (it.m === 't' ? 18 : 0) - 10;
       art += `<path d="${BOW_ART[it.v]}" transform="translate(${(it.x + 1).toFixed(1)} ${y.toFixed(1)})"/>`;
+      it.roof = y - 2;
       reach(y - 2);
     }
     return `<g data-i="${it.i}">${art}</g>`;
   }
 
   // Ligaduras. Las que cambian de renglón se parten en dos.
-  function drawCurves(all, carry, left, right, reach, after) {
+  function drawCurves(all, carry, left, right, reach, after, over) {
     let art = '';
     const notes = all.filter((it) => it.p);
     const arc = (x1, y1, x2, y2, above) => {
@@ -3539,6 +3610,7 @@
       const p = (k) => `Q${mid.toFixed(1)} ${(y + h * k).toFixed(1)}`;
       art += `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)}${p(2)} ${x2.toFixed(1)} ${y2.toFixed(1)}${p(1.65)} ${x1.toFixed(1)} ${y1.toFixed(1)}z"/>`;
       reach(y + h);
+      if (above) over.push({ from: x1, to: x2, y: (x) => { const t = (x - x1) / (x2 - x1); return (1 - t) ** 2 * y1 + 2 * t * (1 - t) * (y + h * 2) + t * t * y2; } });
     };
     // Por el lado de las cabezas, salvo que alguna plica vaya hacia allí.
     const side = (from, to) => notes.slice(from, to + 1).some((it) => !it.g && !it.up);
@@ -3574,6 +3646,254 @@
     carry.slurs = open.map(() => 1);
     return art;
   }
+
+  // ---------- La partitura en PDF ----------
+  // Encima de cada nota, por orden: acentos, números de dedo, armónico y calderón.
+  function drawOver(all, reach, over) {
+    let art = '';
+    all.forEach((it) => {
+      const fingers = it.p ? it.n || (it.f >= 0 ? [it.f] : []) : [];
+      if (!it.p || (!it.w && !fingers.length)) return;
+      const c = it.x + (it.g ? 4 : 6), tip = it.up ? it.tip : undefined;
+      let y = Math.min(-3, highest(it) - (it.m === 's' && !it.up ? 14 : 8), (tip ?? 0) - 3, it.roof ?? 0);
+      over.forEach((o) => {
+        const a = Math.max(o.from, c - 5), b = Math.min(o.to, c + 5);
+        if (a <= b) y = Math.min(y, o.y(a) - 2, o.y(b) - 2, o.y((a + b) / 2) - 2);
+      });
+      const has = (m) => it.w?.includes(m);
+      if (has('a')) { art += glyph('accent', c - 6.8, y); y -= 12; }
+      if (has('m')) { art += glyph('marcato', c - 4.7, y); y -= 12; }
+      if (has('l')) { art += `<rect x="${(c - 5.5).toFixed(1)}" y="${(y - 3).toFixed(1)}" width="11" height="1.4"/>`; y -= 6; }
+      fingers.forEach((f) => { art += `<text x="${c.toFixed(1)}" y="${y.toFixed(1)}" font-size="${it.g ? 9 : 12}" font-weight="700" text-anchor="middle" font-family="sans-serif">${+f}</text>`; y -= it.g ? 9 : 11; });
+      if (has('o')) { art += `<circle cx="${c.toFixed(1)}" cy="${(y - 3).toFixed(1)}" r="2.8" fill="none" stroke="currentColor" stroke-width="1"/>`; y -= 8; }
+      if (has('c')) { y -= 1.5; art += glyph('fermata', c - 12, y); y -= 15; }
+      reach(y);
+    });
+    return art;
+  }
+
+  // Las palabras y la velocidad, en una fila encima del renglón; los matices y los reguladores, en otra debajo.
+  const DYNAMIC_WIDTHS = { p: 14.6, m: 17.5, f: 14.6, r: 11.1, s: 9.2, z: 9.8, n: 12.3 };
+  function drawSigns(l, carry, left, right, reach, edges) {
+    const signs = l.cells.flatMap((cell, c) => (cell.bar.w || []).map(([a, kind, ...what]) => {
+      const it = a > 0.01 && cell.items.find((x) => !x.g && x.a >= a - 0.02), end = l.cells[c + 1]?.x0 ?? right;
+      return { x: a < 0.01 ? cell.items[0]?.x ?? cell.x0 + 8 : it ? it.x : end - 8, a, kind, what, cell };
+    }));
+    const [top, bottom] = edges();
+    let art = '', until = -Infinity;
+    const words = signs.filter((s) => 'bwt'.includes(s.kind)), y = top - 7;
+    words.forEach(({ x, a, kind, what, cell }) => {
+      if (kind === 't') {
+        // El número sale de la velocidad guardada, que se puede cambiar en el editor.
+        const quarters = what[0] * (what[1] ? 1.5 : 1), bpm = cell.bar.q?.find(([b]) => Math.abs(b - a) < 0.02)?.[1];
+        if (!bpm) return;
+        const at = Math.max(x, until + 6), size = 0.6, up = what[0] < 4;
+        art += glyph(what[0] < 2 ? 'h1' : up ? 'h2' : 'h4', at, y - 3, size) + (up ? `<g stroke="currentColor">${line(at + 6.7, y - 3.5, at + 6.7, y - 21, 0.9)}</g>` : '')
+          + (what[0] < 1 ? glyph('fu' + Math.min(3, Math.round(Math.log2(1 / what[0]))), at + 6.4, y - 21, size) : '')
+          + (what[1] ? `<circle cx="${(at + 11).toFixed(1)}" cy="${(y - 3).toFixed(1)}" r="1.4"/>` : '')
+          + `<text x="${(at + 17).toFixed(1)}" y="${y.toFixed(1)}" font-size="12" font-family="sans-serif">= ${Math.round(bpm / quarters)}</text>`;
+        until = at + 17 + 36;
+        return;
+      }
+      const text = String(what[0]), size = kind === 'b' ? 14 : 13, w = textWidth(text, size) * 0.92;
+      const at = Math.max(until + 6, Math.min(x, right - w));
+      art += `<text x="${at.toFixed(1)}" y="${y.toFixed(1)}" font-size="${size}" font-style="italic"${kind === 'b' ? ' font-weight="700"' : ''} font-family="Georgia, serif">${escapeXml(text)}</text>`;
+      until = at + w;
+    });
+    if (words.length) reach(y - (words.some((s) => s.kind === 't') ? 22 : 12));
+
+    const base = bottom + 20;
+    const low = signs.filter((s) => 'dr'.includes(s.kind));
+    until = -Infinity;
+    const wedge = (from, to, open, close) => { // open y close: lo abierto que está en cada punta
+      if (to - from < 6) return;
+      art += `<g stroke="currentColor">${[-1, 1].map((k) => line(from, base - 4 + k * open, to, base - 4 + k * close, 1)).join('')}</g>`;
+    };
+    let now = carry.wedge ? { kind: carry.wedge, x: left, going: true } : null;
+    const finish = (to, cut) => {
+      const near = cut ? 3 : 0, wide = 5;
+      if (now.kind === 'c') wedge(now.x, to, now.going ? 2 : 0, cut ? wide - near : wide);
+      else wedge(now.x, to, now.going ? wide - 2 : wide, near);
+      now = null;
+    };
+    low.forEach(({ x, kind, what: [v] }) => {
+      if (kind === 'r') {
+        if (now) finish(x - 3);
+        if (v !== 'x') now = { kind: v, x: Math.max(x, until + 4) };
+        return;
+      }
+      if (now) { const { kind: k } = now, open = x - 6 > now.x && signs.some((s) => s.kind === 'r' && s.x > x); finish(x - 6); if (open) now = { kind: k, x: x + 20, going: true }; }
+      let at = Math.max(x - 2, until + 4);
+      [...String(v)].forEach((c) => { if (DYNAMIC_WIDTHS[c]) { art += glyph('d' + c, at, base); at += DYNAMIC_WIDTHS[c]; } });
+      until = at;
+    });
+    carry.wedge = null;
+    if (now) { carry.wedge = now.kind; finish(right - 4, true); }
+    if (low.length || carry.wedge || art.includes('<g stroke')) reach(base + 5);
+    return art;
+  }
+
+  const escapeXml = (t) => t.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  // Lo que ocupa un texto en Helvetica negrita (del espacio a la ~), que es la letra del PDF. Las letras con tilde, como sin ella.
+  const HELVETICA = [278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333,
+    584, 584, 584, 611, 975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333,
+    278, 333, 584, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584];
+  const textWidth = (text, size) => [...text.normalize('NFD').replace(/[\u0300-\u036f]/g, '')].reduce((t, c) => t + (HELVETICA[c.charCodeAt(0) - 32] ?? 370), 0) * size / 1000;
+
+  // Pasa un dibujo SVG de los nuestros a instrucciones de PDF. Solo entiende lo que dibuja la partitura.
+  const PDF_FONTS = ['Helvetica', 'Helvetica-Bold', 'Times-Italic', 'Times-BoldItalic'];
+  const num = (n) => String(+n.toFixed(3));
+  function pdfText(text) { // en WinAnsi: las letras que no tiene pierden la tilde o salen como «?»
+    const extra = { '–': 150, '—': 151, '‘': 145, '’': 146, '“': 147, '”': 148, '•': 149, '…': 133, '€': 128, '♯': 35, '♭': 98 };
+    const code = (c) => { const n = extra[c] ?? c.charCodeAt(0); return n >= 32 && n < 256 && (n < 127 || n > 160 || extra[c]) ? n : 0; };
+    return `(${[...text.normalize('NFC')].map((c) => {
+      const n = code(c) || code(c.normalize('NFD')[0]) || 63;
+      return n > 126 || '()\\'.includes(String.fromCharCode(n)) ? '\\' + n.toString(8).padStart(3, '0') : String.fromCharCode(n);
+    }).join('')})`;
+  }
+  function pdfPath(d) {
+    let x = 0, y = 0, sx = 0, sy = 0, out = '';
+    for (const [, cmd, rest] of d.matchAll(/([A-Za-z])([^A-Za-z]*)/g)) {
+      const v = (rest.match(/-?(?:\d+\.?\d*|\.\d+)/g) || []).map(Number), up = cmd.toUpperCase(), rel = cmd !== up;
+      if (up === 'Z') { out += 'h\n'; x = sx; y = sy; continue; }
+      const size = { M: 2, L: 2, H: 1, V: 1, C: 6, Q: 4 }[up];
+      if (!size) throw new Error(`trazo ${cmd}`);
+      for (let k = 0; k + size <= v.length; k += size) {
+        const p = v.slice(k, k + size).map((n, j) => (rel ? n + (up === 'V' || (up !== 'H' && j % 2) ? y : x) : n));
+        if (up === 'H') p.push(y);
+        if (up === 'V') p.unshift(x);
+        const [a, b] = p.slice(-2);
+        if (up === 'M' && !k) { sx = a; sy = b; }
+        if (up === 'Q') out += [x + (p[0] - x) * 2 / 3, y + (p[1] - y) * 2 / 3, a + (p[0] - a) * 2 / 3, b + (p[1] - b) * 2 / 3, a, b].map(num).join(' ') + ' c\n';
+        else out += p.map(num).join(' ') + (up === 'M' && !k ? ' m\n' : up === 'C' ? ' c\n' : ' l\n');
+        x = a; y = b;
+      }
+    }
+    return out;
+  }
+  function pdfCircle(x, y, r) {
+    const k = r * 0.5523;
+    return `${num(x + r)} ${num(y)} m\n` + [[r, k, k, r, 0, r], [-k, r, -r, k, -r, 0], [-r, -k, -k, -r, 0, -r], [k, -r, r, -k, r, 0]]
+      .map((p) => p.map((n, j) => num(n + (j % 2 ? y : x))).join(' ') + ' c\n').join('');
+  }
+  function svgToPdf(art, used) {
+    const doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${art}</svg>`, 'image/svg+xml');
+    if (doc.querySelector('parsererror')) throw new Error('svg');
+    const rgb = (color, opacity) => {
+      const [r, g, b] = color.startsWith('#') ? (color.length === 4 ? [...color.slice(1)].map((c) => c + c) : color.slice(1).match(/../g)).map((c) => parseInt(c, 16) / 255) : [0, 0, 0];
+      return [r, g, b].map((c) => num(1 - (1 - c) * opacity)).join(' ');
+    };
+    const walk = (el, from) => {
+      const n = (k, or = 0) => parseFloat(el.getAttribute(k) ?? or), now = { ...from };
+      ['fill', 'stroke'].forEach((k) => { if (el.hasAttribute(k)) now[k] = el.getAttribute(k); });
+      if (el.hasAttribute('stroke-width')) now.width = n('stroke-width');
+      if (el.hasAttribute('opacity')) now.opacity *= n('opacity');
+      const fill = now.fill === 'none' ? '' : `${rgb(now.fill, now.opacity)} rg\n`;
+      const stroke = now.stroke === 'none' ? '' : `${rgb(now.stroke, now.opacity)} RG ${num(now.width)} w\n`;
+      const paint = fill && stroke ? 'B\n' : fill ? 'f\n' : 'S\n';
+      let out = '';
+      const move = el.getAttribute('transform');
+      if (move) {
+        const [, x, y] = move.match(/translate\(([-\d.]+) ([-\d.]+)\)/).map(Number), scale = Number(move.match(/scale\(([-\d.]+)\)/)?.[1] ?? 1);
+        out += `${num(scale)} 0 0 ${num(scale)} ${num(x)} ${num(y)} cm\n`;
+      }
+      const tag = el.tagName;
+      if (tag === 'use') { const id = el.getAttribute('href').slice(2); used.add(id); out += `${fill}/G${Object.keys(GLYPHS).indexOf(id)} Do\n`; }
+      else if (tag === 'path') out += fill + stroke + pdfPath(el.getAttribute('d')) + paint;
+      else if (tag === 'line') out += `${stroke}${num(n('x1'))} ${num(n('y1'))} m ${num(n('x2'))} ${num(n('y2'))} l S\n`;
+      else if (tag === 'circle') out += fill + stroke + pdfCircle(n('cx'), n('cy'), n('r')) + paint;
+      else if (tag === 'rect') out += `${fill}${stroke}${['x', 'y', 'width', 'height'].map((k) => num(n(k))).join(' ')} re ${paint}`;
+      else if (tag === 'text') {
+        const italic = el.getAttribute('font-style') === 'italic', bold = el.getAttribute('font-weight') === '700', size = n('font-size', 12), text = el.textContent;
+        const w = el.getAttribute('text-anchor') === 'middle' ? textWidth(text, size) * (italic ? 0.9 : 1) : 0;
+        out += `BT ${fill}/F${(italic ? 2 : 0) + (bold ? 1 : 0)} ${num(size)} Tf 1 0 0 -1 ${num(n('x') - w / 2)} ${num(n('y'))} Tm ${pdfText(text)} Tj ET\n`;
+      } else if (tag !== 'g' && tag !== 'svg') throw new Error(`marca ${tag}`);
+      [...el.children].forEach((c) => { out += walk(c, now); });
+      return `q\n${out}Q\n`;
+    };
+    return walk(doc.documentElement, { fill: '#000', stroke: 'none', width: 1, opacity: 1 });
+  }
+
+  // Un PDF en A4 con esas páginas (cada una, un dibujo SVG en puntos, desde arriba a la izquierda).
+  const A4 = [595.28, 841.89];
+  async function makePdf(pages, title) {
+    const used = new Set(), drawings = pages.map((art) => svgToPdf(art, used)), names = Object.keys(GLYPHS);
+    const objects = [], bytes = (t) => Uint8Array.from(t, (c) => c.charCodeAt(0));
+    const add = (dict, stream) => objects.push({ dict, stream }) && objects.length; // devuelve su número
+    const addStream = async (dict, text) => {
+      if (!window.CompressionStream) return add(dict, bytes(text));
+      const small = await new Response(new Blob([bytes(text)]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer();
+      return add(`${dict} /Filter /FlateDecode`, new Uint8Array(small));
+    };
+    const catalog = add(''), tree = add('');
+    const fonts = PDF_FONTS.map((f) => add(`/Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding`));
+    const glyphs = [];
+    for (const id of used) glyphs.push([names.indexOf(id), await addStream('/Type /XObject /Subtype /Form /BBox [-500 -1500 1500 1500]', `${pdfPath(GLYPHS[id])}f\n`)]);
+    const resources = add(`/Font << ${fonts.map((n, k) => `/F${k} ${n} 0 R`).join(' ')} >> /XObject << ${glyphs.map(([k, n]) => `/G${k} ${n} 0 R`).join(' ')} >>`);
+    const kids = [];
+    for (const drawing of drawings) {
+      const content = await addStream('', `1 0 0 -1 0 ${A4[1]} cm\n${drawing}`);
+      kids.push(add(`/Type /Page /Parent ${tree} 0 R /MediaBox [0 0 ${A4.join(' ')}] /Resources ${resources} 0 R /Contents ${content} 0 R`));
+    }
+    objects[catalog - 1].dict = `/Type /Catalog /Pages ${tree} 0 R /Lang (es)`;
+    objects[tree - 1].dict = `/Type /Pages /Kids [${kids.map((n) => `${n} 0 R`).join(' ')}] /Count ${kids.length}`;
+    const utf16 = [...Array(title.length).keys()].map((k) => title.charCodeAt(k).toString(16).padStart(4, '0')).join('');
+    const info = add(`/Title <feff${utf16}> /Creator (Afina)`);
+    const parts = [], starts = [];
+    let size = 0;
+    const put = (x) => { const b = typeof x === 'string' ? bytes(x) : x; parts.push(b); size += b.length; };
+    put('%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n');
+    objects.forEach(({ dict, stream }, k) => {
+      starts.push(size);
+      put(`${k + 1} 0 obj\n<< ${dict}${stream ? ` /Length ${stream.length}` : ''} >>\n`);
+      if (stream) { put('stream\n'); put(stream); put('\nendstream\n'); }
+      put('endobj\n');
+    });
+    const xref = size;
+    put(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${starts.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}`);
+    put(`trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R /Info ${info} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+    return new Blob(parts, { type: 'application/pdf' });
+  }
+
+  // Las páginas de una partitura, con la posición de la mano siempre que la tenga, diga lo que diga el ajuste.
+  function scorePages(saved, title) {
+    const bars = saved.map((b) => ({ ...b, it: b.it.map((it) => ({ ...it, h: handOf(it) })) }));
+    const SCALE = 0.56, SIDE = 40, TOP = 40, END = A4[1] - 44, GAP = 9; // en puntos; un espacio del pentagrama son 10 · SCALE
+    const room = (A4[0] - 2 * SIDE) / SCALE, lines = scoreLines(bars, room, true);
+    const carry = { hands: hasHands(saved), ties: [], slurs: [], print: true, wedge: null };
+    const size = Math.min(20, 20 * (A4[0] - 2 * SIDE) / textWidth(title, 20));
+    const pages = [[]];
+    let y = TOP + 34;
+    lines.forEach((l, k) => {
+      const art = drawLine(l, clefWidth(l.cells[0]), stretchOf(l, room, k === lines.length - 1), carry, lines[k + 1]);
+      const scale = SCALE * Math.min(1, room / l.width), height = (art.bottom - art.top) * scale;
+      if (y + height > END && pages.at(-1).length) { pages.push([]); y = TOP; }
+      pages.at(-1).push({ y: y - art.top * scale, end: y + height, scale, html: art.html });
+      y += height + GAP;
+    });
+    return pages.map((list, k) => {
+      // Lo que sobra abajo se reparte entre los renglones, sin separarlos demasiado.
+      const extra = k < pages.length - 1 && list.length > 1 ? Math.min(22, (END - list.at(-1).end) / (list.length - 1)) : 0;
+      return (k ? '' : `<text x="${A4[0] / 2}" y="${TOP + 14}" font-size="${size.toFixed(2)}" font-weight="700" text-anchor="middle">${escapeXml(title)}</text>`)
+        + list.map((x, j) => `<g transform="translate(${SIDE} ${(x.y + extra * j).toFixed(2)}) scale(${x.scale.toFixed(4)})">${x.html}</g>`).join('')
+        + (pages.length > 1 ? `<text x="${A4[0] / 2}" y="${A4[1] - 24}" font-size="9" text-anchor="middle">${k + 1} / ${pages.length}</text>` : '');
+    });
+  }
+
+  async function sendPdf() {
+    const piece = pickedPiece();
+    if (!piece?.score) return;
+    $('pdfBtn').disabled = true;
+    try {
+      const pdf = await makePdf(scorePages(piece.score, piece.name), piece.name);
+      await saveFile(`${fileName(piece.name)}.pdf`, pdf);
+      $('importMsg').textContent = `${window.Capacitor?.Plugins?.Compartir ? 'PDF hecho' : 'PDF descargado'}: «${piece.name}».`
+        + (hasHands(piece.score) ? '' : ' Esta partitura no tiene posiciones puestas, así que sale sin ellas. Ponlas en «✏️ Corregir esta partitura», en «Posición», y sácalo otra vez.');
+    } catch (e) {
+      $('importMsg').textContent = e?.code === 'declined' ? '' : 'No he podido hacer el PDF. Prueba otra vez.';
+    } finally { $('pdfBtn').disabled = false; }
+  }
+  $('pdfBtn').addEventListener('click', sendPdf);
 
   // El compás que hay donde se ha tocado la pantalla.
   function boxAt(e) {
@@ -4012,7 +4332,7 @@
     const group = handGroup();
     if (!group.length) { say('Ahí no hay ninguna nota: toca la primera y la última del grupo.', true); return; }
     change(() => {
-      group.forEach((it) => { it.h = h; delete it.f; });
+      group.forEach((it) => { it.h = h; delete it.f; delete it.n; });
       const out = group.filter((it) => !it.p.every(([l, a]) => (h === 1 && fingering(lineMidi(l, a))) || fitsHand(l, h))).length;
       editing.msg = `${handName(h)} puesta en ${group.length === 1 ? 'una nota' : `${group.length} notas`}.`
         + (out ? ` Ojo: ${out === 1 ? 'hay una que no llega' : `hay ${out} que no llegan`} en esa posición.` : ' Toca otra nota para elegir otro grupo.');
@@ -4207,7 +4527,7 @@
     const done = change(() => {
       tiedWith(editing.sel).forEach((x) => {
         const j = x.p.findIndex(([m, a]) => m === old[0] && a === old[1]);
-        delete x.f; // el dedo escrito era para la otra nota
+        delete x.f; delete x.n; // el dedo escrito era para la otra nota
         if (j >= 0) { x.p[j] = [l, alter]; x.p.sort((m, n) => m[0] - n[0]); }
       });
       editing.sel[2] = it.p.findIndex(([m]) => m === l);
@@ -4306,7 +4626,7 @@
       const [b, k] = editing.sel, it = itemAt(editing.sel), bar = editing.bars[b];
       if (it.p) {
         handSlurs(editing.sel);
-        ['p', 'm', 'c', 'h', 'f', 'v'].forEach((x) => { delete it[x]; });
+        ['p', 'm', 'c', 'h', 'f', 'n', 'v', 'w'].forEach((x) => { delete it[x]; });
         it.rest = true;
         editing.sel[2] = 0;
         // Sin nota no hay notitas de adorno.
@@ -4331,7 +4651,7 @@
   function removeNote() {
     change(() => {
       const [b, k, n] = editing.sel, it = itemAt(editing.sel), { seq } = editing.bars[b];
-      if (it.p?.length > 1) { it.p.splice(n, 1); editing.sel[2] = 0; return; }
+      if (it.p?.length > 1) { it.p.splice(n, 1); delete it.n; editing.sel[2] = 0; return; }
       if (it.rest && seq.length === 1) { editing.msg = 'Este compás ya está vacío. Para quitarlo entero, ve a «Compás».'; return false; }
       if (it.p) handSlurs(editing.sel);
       let from = k;
@@ -4372,7 +4692,7 @@
       if (it.p.length > 3) { editing.msg = 'Solo hay cuatro cuerdas.'; editing.msgBad = true; return false; }
       const l = it.p[it.p.length - 1][0] + 2, alter = alterHere(editing.sel, l);
       if (lineMidi(l, alter) > HIGHEST_MIDI) { editing.msg = 'Esa nota es demasiado aguda.'; editing.msgBad = true; return false; }
-      tiedWith(editing.sel).forEach((x) => { x.p.push([l, alter]); delete x.f; });
+      tiedWith(editing.sel).forEach((x) => { x.p.push([l, alter]); delete x.f; delete x.n; });
       editing.sel[2] = it.p.length - 1;
       editing.msg = 'Cambia la nota nueva con «Sube» y «Baja». Para elegir la otra, tócala.';
     });

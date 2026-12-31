@@ -60,6 +60,10 @@ Una partitura importada se corrige sobre sí misma. Las obras y ejemplos que vie
 
 Las preguntas de sí o no usan `ask()`, no `confirm()`, que en la página publicada no funciona.
 
+### Sacar una partitura en PDF
+
+«📄 Sacar en PDF», en la app y en el editor del ordenador, hace un PDF en A4 de la pieza elegida con la posición de la mano encima de las notas, los números de dedo y, si el MusicXML los trae, los matices, reguladores, acentos, calderones, armónicos y palabras como «Allegro» o «sul G». Esto último solo sale en el PDF (campos `w` y `n` de `score`), no en la pantalla. Usa el mismo dibujo que la partitura de la app (`drawLine`) y lo pasa a PDF sin librerías (`svgToPdf`, `makePdf`): si el dibujo empieza a usar una marca SVG nueva, hay que enseñársela a `svgToPdf`. Las posiciones salen aunque en los ajustes estén quitadas. Las partituras añadidas antes de esta opción no guardaron los matices: hay que añadirlas otra vez.
+
 ### La posición de la mano
 
 Si la partitura tiene posiciones, al tocar se ve en cuál va cada parte: una tira de color a la izquierda de las cuerdas o una raya encima del pentagrama, y un aviso al cambiar. La cuerda y el dedo salen para esa posición. Es solo una guía: el micro puntúa la nota, no cómo se toca. En «⚙️ Ajustes», «Posición de la mano» lo quita, y entonces los dedos salen como si todo fuera en primera.
