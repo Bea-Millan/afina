@@ -59,13 +59,14 @@
   #curNote.ornament { font-size: clamp(38px, 11vw, 64px); }
   #curFinger { font-size: clamp(20px, 5vw, 28px); font-weight: 700; }
   #curDetected { font-size: 16px; color: var(--muted); margin-top: 4px; }
-  #progressTxt { margin-left: auto; white-space: pre; text-align: right; color: var(--muted); font-size: 14px; }
+  #side { margin-left: auto; }
+  #progressTxt { white-space: pre; text-align: right; color: var(--muted); font-size: 14px; }
 
   /* La cuenta atrás con la nota afinada: ocupa el sitio de «3 / 42», para que nada se mueva. */
   #count { display: none; position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 76px; height: 76px; border-radius: 50%;
     background: var(--ok); color: #0E1020; font-size: 52px; font-weight: 800; align-items: center; justify-content: center; }
   #game.counting #count { display: flex; }
-  #game.counting #progressTxt { visibility: hidden; }
+  #game.counting #side { visibility: hidden; }
   #game.counting #curNote { color: var(--ok) !important; }
 
   /* Medidor */
@@ -115,6 +116,13 @@
   #curHand { display: inline-block; margin-top: 4px; padding: 2px 9px; border-radius: 999px; color: #fff; font-size: clamp(14px, 4vw, 16px); font-weight: 700; white-space: nowrap; }
   @media (max-width: 480px) { #curHand { font-size: 13px; padding: 2px 7px; } .playing #curNote { min-width: 1.85em; } #current { gap: 12px; } }
   #curHand.move { box-shadow: 0 0 0 3px #fff; }
+  /* Cómo va el arco en la primera nota. Con el borde a rayas, no lo dice la partitura. */
+  #curBow { min-width: 78px; padding: 4px 6px; border-radius: 12px; background: #fff; color: #0E1020; border: 2px solid #fff; font-size: 14px; line-height: 1.15; font-weight: 800; text-align: center; white-space: nowrap; }
+  #curBow.guess { background: transparent; color: var(--ink); border: 2px dashed var(--muted); }
+  #curBow small { font-weight: 600; font-size: 13px; }
+  .inConcert #curBow { min-width: 0; padding: 3px; font-size: 13px; }
+  .inConcert #curBow:not(.hidden) + #progressTxt { display: none; } /* que todo mida lo mismo al pasar a la segunda nota */
+  #curBow .bowSign { display: block; height: 22px; margin: 2px auto 3px; }
   .rest { position: absolute; top: 0; left: var(--hand); right: 0; display: flex; align-items: center; justify-content: center;
     background: rgba(14,16,32,.6); border: 1px dashed #4A5180; border-radius: 10px; color: var(--muted); font-size: 14px; }
 
@@ -203,7 +211,8 @@
     .playing main > :first-child { display: none; }
     .playing .panel { padding: 8px 12px; }
     #game #speedMsg { display: none; }
-    .playing #current { min-height: 64px; }
+    .playing #current { min-height: 64px; gap: 8px; }
+    .playing #curBow { min-width: 0; padding: 3px; font-size: 13px; }
     .playing #curNote { font-size: 60px; }
     .playing #curFinger { font-size: 17px; }
     .playing #game .row { margin-top: 6px !important; gap: 6px; }
@@ -244,6 +253,9 @@
   #editor .keys label > * { width: 100%; }
   #editor .sym { font-size: 20px; }
   #editor button.on { background: var(--la); color: #0E1020; border-color: var(--la); }
+  #editor .marks > :is(#edGrace, #edChord) { flex-grow: 1.35; }
+  #editor .marks > :is(#edTrill, #edBowD, #edBowU) { flex-grow: .8; }
+  #editor .bowSign { height: 18px !important; }
   #editor button svg { display: block; margin: 0 auto; height: 32px; }
   #edWhat { font-weight: 700; min-height: 1.3em; }
   #edNote { min-height: 2.5em; line-height: 1.25; }
@@ -349,6 +361,13 @@
         <input type="checkbox" id="again"> 🔁 Repetir estos compases sin parar (en «Empezar» y «Escuchar»)
       </label>
     </div>
+    <label id="bowBox" class="appOnly hidden" style="margin-top: 12px">El arco en la primera nota
+      <select id="bow">
+        <option value="" id="bowAuto"></option>
+        <option value="d">Hacia abajo</option>
+        <option value="u">Hacia arriba</option>
+      </select>
+    </label>
     <label id="backBox" class="appOnly hidden" style="flex-direction: row; align-items: center; gap: 8px; min-height: 44px; margin-top: 12px">
       <input type="checkbox" id="backOn"> <span id="backTxt"></span>
     </label>
@@ -359,7 +378,7 @@
       <button class="big" id="listenBtn">🔊 Escuchar</button>
       <button id="tuneBtn" class="appOnly">🎻 Afinar las cuerdas</button>
     </div>
-    <p class="muted appOnly" style="margin: 8px 0 0">En «Empezar», cada nota te espera hasta que la afinas: se pone verde, cuenta hacia atrás mientras la mantienes y pasa a la siguiente. Sin ritmo y sin mirar el arco. En «Concierto» las notas pasan solas y al final ves cómo ha ido. La velocidad y el metrónomo se cambian allí, mientras suena.</p>
+    <p class="muted appOnly" style="margin: 8px 0 0">En «Empezar», cada nota te espera hasta que la afinas: se pone verde, cuenta hacia atrás mientras la mantienes y pasa a la siguiente. Sin ritmo. Al empezar se ve hacia dónde va el arco, pero el micro no lo comprueba. En «Concierto» las notas pasan solas y al final ves cómo ha ido. La velocidad y el metrónomo se cambian allí, mientras suena.</p>
     <p class="muted" id="err" style="margin: 8px 0 0"></p>
     <p class="muted" id="importMsg" role="status" style="margin: 8px 0 0"></p>
     <div id="draftBox" class="row hidden" style="margin-top: 8px">
@@ -415,7 +434,10 @@
         <div id="curHand" class="hidden"></div>
         <div id="curDetected" class="micOnly">&nbsp;</div>
       </div>
-      <div id="progressTxt">0 / 0</div>
+      <div id="side">
+        <div id="curBow" class="hidden"></div>
+        <div id="progressTxt">0 / 0</div>
+      </div>
       <div id="count" aria-hidden="true"></div>
     </div>
 
@@ -483,12 +505,14 @@
         <button id="edRest">Silencio</button>
         <button id="edDel">🗑 Borrar</button>
       </div>
-      <div class="keys">
+      <div class="keys marks">
         <button id="edTie" aria-label="Unir a la nota siguiente">Unir ‿</button>
         <button id="edGrace">Adorno</button>
         <button id="edChord">Doble cuerda</button>
         <button id="edTrill" aria-label="Trino"><i>tr</i></button>
         <button id="edDot" aria-label="Staccato (punto)">• corta</button>
+        <button id="edBowD" aria-label="Arco hacia abajo"></button>
+        <button id="edBowU" aria-label="Arco hacia arriba"></button>
       </div>
     </div>
     <div class="edTab" data-for="hand" style="display: flex; flex-direction: column; gap: 6px">
@@ -801,6 +825,47 @@
     }));
   }
 
+  // ---------- El arco ----------
+  // Los signos de las partituras: una puerta es hacia abajo, y una V, hacia arriba. Sin flechas, que aquí hablan de la afinación.
+  const BOW_ART = { d: 'M0 0H10V9H8.2V3.6H1.8V9H0Z', u: 'M0 0H1.7L5 7.4L8.3 0H10L5.8 10H4.2Z' };
+  const BOW_NAMES = { d: 'abajo', u: 'arriba' };
+  const bowSign = (v) => `<svg class="bowSign" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="${BOW_ART[v]}"/></svg>`;
+
+  // Cómo va el arco en cada nota: { índice: { v, sure } }. Solo es seguro (sure) donde está escrito. En lo demás se
+  // supone: contando arcadas desde el último signo si la partitura trae las ligaduras, o con la costumbre de que
+  // el primer tiempo del compás va hacia abajo, y lo de antes, como haga falta para llegar así.
+  function readBows(bars) {
+    const all = bars.flatMap((bar, b) => bar.it.filter((it) => !it.g).map((it) => ({ it, b })));
+    // Qué notas siguen con el arco de la anterior. Una ligadura sin su final no cuenta.
+    const open = [], held = new Set();
+    all.forEach(({ it }, k) => {
+      if (it.c) held.add(k);
+      for (let j = 0; j < (it.e || 0) && open.length; j++) for (let m = open.pop() + 1; m <= k; m++) held.add(m);
+      for (let j = 0; j < (it.s || 0); j++) open.push(k);
+    });
+    const slurred = all.some(({ it }) => it.s), flip = { d: 'u', u: 'd' }, out = {};
+    let time = [4, 4], now = null;
+    const upbeat = bars.map((bar, b) => { // empieza a medias: una anacrusa, o la segunda mitad de un compás partido
+      if (bar.t) time = bar.t;
+      const full = (time[0] * 4) / time[1], short = (x) => x.len < full - 0.02;
+      return short(bar) && (!b || (short(bars[b - 1]) && Math.abs(bars[b - 1].len + bar.len - full) < 0.02));
+    });
+    all.forEach(({ it, b }, k) => {
+      if (it.v) now = it.v; else if (now && !held.has(k)) now = flip[now];
+      if (it.c) return;
+      let v = now;
+      if (!it.v && (!now || !slurred)) {
+        let left = 1;
+        for (let m = k + 1; all[m]?.b === b; m++) if (!held.has(m)) left++;
+        v = (it.a < 0.02 && !upbeat[b]) || left % 2 === 0 ? 'd' : 'u';
+      }
+      out[it.i] = { v, sure: !!it.v };
+    });
+    // Una notita de adorno va con el arco de su nota.
+    bars.flatMap((bar) => bar.it).reverse().forEach((it) => { if (it.g && out[it.i + 1]) out[it.i] = out[it.i + 1]; });
+    return out;
+  }
+
   // De los números de dedo de un MusicXML a la posición de cada nota. Las ediciones solo los ponen donde
   // cambia algo: hasta el siguiente número, la mano se queda donde está.
   // it.ff = [[línea, dedo, cuerda o NaN, midi], …]; bar.hh = [[negra, posición], …], de textos como «3ª pos.».
@@ -998,7 +1063,7 @@
   // repeticiones y notas. Cada nota: a = cuándo empieza, d = cuánto dura (en negras), y = figura,
   // o = puntillos, u = grupo irregular (3 = tresillo), p = [[línea, alteración], …], i = qué nota
   // de la pieza es, c = sigue ligada de la anterior, g = adorno, b = barra, s y e = empieza y acaba
-  // ligadura, m = trino o staccato, h = posición de la mano, f = dedo escrito en el archivo. En el compás, q = cambios de velocidad: [[negra, negras por minuto], …]. Los silencios no se guardan: son los huecos.
+  // ligadura, m = trino o staccato, v = arco abajo (d) o arriba (u), h = posición de la mano, f = dedo escrito en el archivo. En el compás, q = cambios de velocidad: [[negra, negras por minuto], …]. Los silencios no se guardan: son los huecos.
   const TYPES = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125, '64th': 0.0625 };
   const drawPitches = (notes) => notes.map((n) => [n.line, n.alter]).sort((a, b) => a[0] - b[0]);
 
@@ -1026,6 +1091,8 @@
     if (sum('slurOut')) it.e = sum('slurOut');
     const mark = notes.map((x) => x.mark).join('')[0];
     if (mark) it.m = mark;
+    const bow = notes.map((x) => x.bow).join('')[0];
+    if (bow) it.v = bow;
     return it;
   }
 
@@ -1101,6 +1168,7 @@
             beam: [...el.children].find((c) => c.tagName === 'beam' && c.getAttribute('number') === '1')?.textContent.trim(),
             slurIn: slurs.filter((t) => t === 'start').length, slurOut: slurs.filter((t) => t === 'stop').length,
             mark: marks?.querySelector('trill-mark') ? 't' : marks?.querySelector('staccato') ? 's' : '',
+            bow: marks?.querySelector('technical > down-bow') ? 'd' : marks?.querySelector('technical > up-bow') ? 'u' : '',
             finger: parseInt(marks?.querySelector('technical > fingering')?.textContent, 10),
             string: parseInt(marks?.querySelector('technical > string')?.textContent, 10),
             ...(pitch && readPitch(pitch)),
@@ -1519,8 +1587,42 @@
   function pickedBars(notes) {
     const pick = $('song').value;
     const piece = pickedPiece(pick);
-    if (piece) return piece.score || null;
-    return scoreFromNotes(notes, RHYTHMS[pick] || [1], KEYS[pick] || 0);
+    const bars = piece ? piece.score : scoreFromNotes(notes, RHYTHMS[pick] || [1], KEYS[pick] || 0);
+    const mine = bows[pick];
+    if (!bars || !mine || pieces.includes(piece)) return bars || null;
+    return bars.map((b) => ({ ...b, it: b.it.map((it) => (mine[it.i] && !it.c && !it.g ? { ...it, v: mine[it.i] } : it)) }));
+  }
+
+  // El arco elegido a mano. En las partituras propias se apunta en la nota, como en el editor; en las que
+  // vienen con la app, que no se tocan, aparte: { pieza: { nota: 'd' o 'u' } }.
+  let bows = {};
+  try { bows = JSON.parse(store.get('bows', '{}')) || {}; } catch {}
+  // La primera nota de lo elegido, sin contar las de adorno.
+  function firstNote(bars) {
+    const [from, to] = pickedRange(bars) || [0, bars.length - 1];
+    return bars.slice(from, to + 1).flatMap((b) => b.it).find((it) => !it.c && !it.g);
+  }
+  function renderBow(bars) {
+    const first = bars && firstNote(bars);
+    $('bowBox').classList.toggle('hidden', !first);
+    if (!first) return;
+    const { v, sure } = readBows(bars)[first.i];
+    $('bowAuto').textContent = sure ? 'Que lo proponga Afina' : `Hacia ${BOW_NAMES[v]}, creo: no está escrito`;
+    $('bow').value = sure ? v : '';
+  }
+  function setBow(v) {
+    stopListening();
+    const pick = $('song').value, piece = pickedPiece(pick), { i } = firstNote(pickedBars(buildSong(songText()).notes));
+    const put = (it) => { const { v: old, ...rest } = it; return v ? { ...rest, v } : rest; };
+    if (pieces.includes(piece)) {
+      const score = piece.score.map((b) => ({ ...b, it: b.it.map((it) => (it.i === i && !it.c && !it.g ? put(it) : it)) }));
+      if (!savePieces(pieces.map((p) => (p === piece ? { ...p, score, edited: true } : p)))) $('err').textContent = 'No queda sitio para guardar el arco. Quita alguna partitura que ya no uses.';
+      $('song').value = pick; // savePieces rehace la lista
+    } else {
+      bows[pick] = { ...bows[pick], [i]: v || undefined };
+      store.set('bows', JSON.stringify(bows));
+    }
+    renderRange();
   }
   function pickedRange(bars) {
     const r = chosen[$('song').value];
@@ -1539,6 +1641,7 @@
     $('rangeBox').classList.toggle('hidden', !bars || bars.length < 2);
     renderMetro(bars);
     renderSpeed();
+    renderBow(bars);
     if (!bars) return;
     const range = pickedRange(bars), [from, to] = range || [0, bars.length - 1];
     [['fromBar', from], ['toBar', to]].forEach(([id, v]) => {
@@ -1782,7 +1885,8 @@
   $('song').addEventListener('change', () => selectSong($('song').value));
   ['tol', 'keep', 'ref', 'drone', 'ear', 'pizz', 'metro', 'view', 'hands'].forEach((k) => $(k).addEventListener('change', () => store.set(k, $(k).value)));
   $('view').addEventListener('change', () => toggleCustom());
-  $('customNotes').addEventListener('input', () => { store.set('custom', $('customNotes').value); renderRange(); });
+  $('customNotes').addEventListener('input', () => { store.set('custom', $('customNotes').value); delete bows.custom; store.set('bows', JSON.stringify(bows)); renderRange(); });
+  $('bow').addEventListener('change', () => setBow($('bow').value));
   $('speakerMusic').addEventListener('change', () => store.set('speaker', $('speakerMusic').checked ? '1' : '0'));
 
   $('bpm').addEventListener('change', () => setBpm(+$('bpm').value));
@@ -2314,6 +2418,7 @@
     if (!notes) return null;
     const play = pickedPlay(notes), bars = shownHands(pickedBars(notes)), range = bars && pickedRange(bars);
     setHands(notes, bars);
+    if (bars) Object.entries(readBows(bars)).forEach(([i, bow]) => { if (notes[i]) notes[i].bow = bow; });
     const withPulse = (part, from, to, first) => (withBeats && bars ? { ...part, ...findPulse({ notes, play, bars }, part, from, to, first) } : part);
     if (!range) return withPulse({ notes, play, bars, loop: false, back: pickedBack(play, () => true) }, 0, Infinity, 0);
     const [from, to] = range;
@@ -2690,6 +2795,7 @@
     return part;
   }
 
+  let bowStart = 0; // la nota por la que se empieza: solo ahí se dice cómo va el arco
   let looping = false, round = 1, lastRound = null; // al repetir compases: vueltas y notas de la última entera
 
   async function start() {
@@ -2711,7 +2817,7 @@
 
   // Va a una nota cualquiera, sin borrar lo ya tocado.
   function goTo(i) {
-    idx = i; history = [];
+    idx = bowStart = i; history = [];
     needReattack = false; verified = false; prevMidi = null; bowSinceNote = false; wrongSince = null; quietSince = null;
     clearHold();
     noteStart = performance.now();
@@ -2855,8 +2961,14 @@
     $('curHand').style.background = n.hand ? handColor(n.hand) : '';
     $('curHand').classList.toggle('move', !!move);
     $('curHand').textContent = n.hand ? (move ? `¡A ${handName(n.hand)}!` : `${handName(n.hand)}`) : '–';
-    $('progressTxt').textContent = `${idx + 1} / ${song.length}`
-      + (n.bar !== undefined ? `\nCompás ${songBars[n.bar].n ?? n.bar + 1}` : '')
+    const bow = idx === bowStart && !listening && n.bow;
+    $('curBow').classList.toggle('hidden', !bow);
+    if (bow) {
+      $('curBow').classList.toggle('guess', !bow.sure);
+      $('curBow').innerHTML = `${bowSign(bow.v)}Arco ${BOW_NAMES[bow.v]}${bow.sure ? '' : '<br><small>(creo)</small>'}`;
+    }
+    const bar = n.bar !== undefined && `Compás ${songBars[n.bar].n ?? n.bar + 1}`;
+    $('progressTxt').textContent = bow && bar ? bar : `${idx + 1} / ${song.length}` + (bar ? `\n${bar}` : '')
       + (looping && !listening && !concert ? `\nVuelta ${round}` : '');
     $('barNext').disabled = !song.some((x) => x.bar > n.bar);
     $('meterZone').style.left = (50 - tol) + '%';
@@ -3390,6 +3502,11 @@
       const y = Math.min(-6, highest(it) - 9, up ? (it.tip ?? 0) - 5 : 0);
       art += glyph('tr', it.x - 4, y);
       reach(y - 16);
+    }
+    if (it.v) {
+      const y = Math.min(-6, highest(it) - 9, up ? (it.tip ?? 0) - 5 : 0) - (it.m === 't' ? 18 : 0) - 10;
+      art += `<path d="${BOW_ART[it.v]}" transform="translate(${(it.x + 1).toFixed(1)} ${y.toFixed(1)})"/>`;
+      reach(y - 2);
     }
     return `<g data-i="${it.i}">${art}</g>`;
   }
@@ -3932,6 +4049,8 @@
     can('edGrace', pitch && !it.g);
     can('edChord', pitch);
     ['edTrill', 'edDot'].forEach((id) => can(id, pitch && !it.g));
+    ['edBowD', 'edBowU'].forEach((id) => can(id, pitch && !it.g && !it.c));
+    on('edBowD', it.v === 'd'); on('edBowU', it.v === 'u');
     on('edTrill', it.m === 't'); on('edDot', it.m === 's');
     can('edBarDel', bars.length > 1); can('edBarLen', wrong);
     on('edRepF', bar.r?.includes('f')); on('edRepB', bar.r?.includes('b'));
@@ -4144,7 +4263,7 @@
       const [b, k] = editing.sel, it = itemAt(editing.sel), bar = editing.bars[b];
       if (it.p) {
         handSlurs(editing.sel);
-        ['p', 'm', 'c', 'h', 'f'].forEach((x) => { delete it[x]; });
+        ['p', 'm', 'c', 'h', 'f', 'v'].forEach((x) => { delete it[x]; });
         it.rest = true;
         editing.sel[2] = 0;
         // Sin nota no hay notitas de adorno.
@@ -4189,7 +4308,7 @@
         editing.msg = 'Para unirlas, la nota siguiente tiene que ser la misma.'; editing.msgBad = true;
         return false;
       }
-      after.c = 1;
+      after.c = 1; delete after.v;
     });
   }
 
@@ -4219,6 +4338,10 @@
 
   function toggleMark(m) {
     change(() => { const it = itemAt(editing.sel); if (it.m === m) delete it.m; else it.m = m; });
+  }
+
+  function toggleBow(v) {
+    change(() => { const it = itemAt(editing.sel); if (it.v === v) delete it.v; else it.v = v; });
   }
 
   // ----- Compases
@@ -4353,6 +4476,7 @@
   onTap('edRest', toggleRest); onTap('edDel', removeNote);
   onTap('edTie', toggleTie); onTap('edGrace', addGrace); onTap('edChord', addToChord);
   onTap('edTrill', () => toggleMark('t')); onTap('edDot', () => toggleMark('s'));
+  [['edBowD', 'd'], ['edBowU', 'u']].forEach(([id, v]) => { $(id).innerHTML = bowSign(v); onTap(id, () => toggleBow(v)); });
   onTap('edBarBefore', () => change(() => addBar(editing.sel[0])));
   onTap('edBarAfter', () => change(() => addBar(editing.sel[0] + 1)));
   onTap('edBarCopy', () => change(() => { const [b] = editing.sel; addBar(b + 1, structuredClone(editing.bars[b].seq)); }));
@@ -4603,7 +4727,7 @@
       playOthers();
     }
     showBeats();
-    idx = 0; prevMidi = null; lastFrame = 0;
+    idx = bowStart = 0; prevMidi = null; lastFrame = 0;
     renderNote();
     scrollTo(0, 0);
     concertLoop();

@@ -38,7 +38,7 @@ Si la partitura tiene varias partes, se elige una al añadirla. Cada pentagrama 
 
 ### Las cuerdas o la partitura
 
-En «⚙️ Ajustes», con «Qué se ve», se elige entre las cuatro cuerdas, con recuadros que miden lo que dura cada nota, y la partitura en pentagrama. Las dos valen para «Empezar», «Concierto» y «Escuchar». El pentagrama se dibuja en la propia app a partir del MusicXML: notas, silencios, alteraciones, ligaduras, dobles cuerdas, adornos, trinos, staccato y repeticiones (se ven, pero no se hacen). No salen matices, arcos ni números de dedo. Las partituras importadas antes de la versión 14 no guardaron lo necesario: hay que añadirlas otra vez.
+En «⚙️ Ajustes», con «Qué se ve», se elige entre las cuatro cuerdas, con recuadros que miden lo que dura cada nota, y la partitura en pentagrama. Las dos valen para «Empezar», «Concierto» y «Escuchar». El pentagrama se dibuja en la propia app a partir del MusicXML: notas, silencios, alteraciones, ligaduras, dobles cuerdas, adornos, trinos, staccato, arcos y repeticiones (se ven, pero no se hacen). No salen matices ni números de dedo. Las partituras importadas antes de la versión 14 no guardaron lo necesario: hay que añadirlas otra vez.
 
 Las notas de violín de `www/violin` vienen de [VSCO 2 Community Edition](https://versilian-studios.com/vsco-community/) (Versilian Studios), editadas en [tonejs-instruments](https://github.com/nbrosowsky/tonejs-instruments) (N. P. Brosowsky, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) y aquí recortadas, afinadas e igualadas de volumen.
 
@@ -46,9 +46,9 @@ Los símbolos musicales son de la fuente [Bravura](https://github.com/steinbergm
 
 ### Corregir una partitura o escribir una nueva
 
-«✏️ Corregir esta partitura» abre la pieza elegida en un editor. Se toca una nota en el pentagrama y se cambia con los botones: altura, alteración, figura, puntillo, tresillo, silencio, ligadura de unión, notita de adorno, doble cuerda, trino y staccato. En «Compás» se añaden, copian o borran compases, y se cambian la armadura, el compás y las repeticiones; en «Pieza», el nombre y la velocidad. Los compases en los que sobra o falta tiempo salen en rojo. «🔊 Oír» toca desde el compás elegido.
+«✏️ Corregir esta partitura» abre la pieza elegida en un editor. Se toca una nota en el pentagrama y se cambia con los botones: altura, alteración, figura, puntillo, tresillo, silencio, ligadura de unión, notita de adorno, doble cuerda, trino, staccato y arco (abajo o arriba). En «Compás» se añaden, copian o borran compases, y se cambian la armadura, el compás y las repeticiones; en «Pieza», el nombre y la velocidad. Los compases en los que sobra o falta tiempo salen en rojo. «🔊 Oír» toca desde el compás elegido.
 
-Una partitura importada se corrige sobre sí misma. Las obras y ejemplos que vienen con la app no se tocan: se guarda una copia en «Mis partituras». Si la partitura trae otras partes de fondo, se mueven con los compases, pero el editor no las cambia. Lo que se estaba editando se guarda solo, por si Android cierra la app. No se editan arcos, matices ni números de dedo.
+Una partitura importada se corrige sobre sí misma. Las obras y ejemplos que vienen con la app no se tocan: se guarda una copia en «Mis partituras». Si la partitura trae otras partes de fondo, se mueven con los compases, pero el editor no las cambia. Lo que se estaba editando se guarda solo, por si Android cierra la app. No se editan ligaduras de expresión, matices ni números de dedo.
 
 «📝 Escribir una nueva» empieza con ocho compases vacíos. Con «＋ Detrás» se va escribiendo, y al llenar un compás se pasa al siguiente.
 
@@ -72,13 +72,21 @@ En el editor, en «Posición», se toca la primera nota del grupo y la última (
 
 Con «Desde el compás» y «Hasta el compás», o tocándolos en la partitura con «👆 Elegir en la partitura», se estudia solo ese trozo en «Empezar», «Concierto» y «Escuchar». «🔁 Repetir» lo repite sin parar en «Empezar» y «Escuchar»; al pulsar «Parar» sale el resumen de la última vuelta entera. Cada pieza recuerda sus compases. En «Empezar» también se va a otro compás con «◀ Compás» y «Compás ▶», o tocándolo en la partitura. Una nota ligada desde antes del trozo no se pide.
 
+### El arco al empezar
+
+En «Empezar» y «Concierto», la primera nota dice cómo va el arco, con el signo de las partituras: «Arco abajo» (⊓) o «Arco arriba» (V). Vale para el principio de la pieza, para el primer compás elegido, para cada vuelta y para el compás al que se va con «◀ Compás» y «Compás ▶». El micro no lo comprueba.
+
+Solo se da por seguro si está escrito en esa nota: lo trae el MusicXML (`<down-bow/>`, `<up-bow/>`), se ha puesto en el editor o se ha elegido en «El arco en la primera nota». Si no, sale con el borde a rayas y «(creo)», y se supone así (`readBows`): si la partitura trae ligaduras y algún arco escrito antes, se cuentan las arcadas desde ahí; si no, el primer tiempo del compás va hacia abajo y lo de antes se alterna hasta llegar a él, así que una anacrusa de una nota va hacia arriba. Las obras que vienen con la app no llevan arcos ni ligaduras, y `fotos_a_musicxml.py` lee las ligaduras pero no los signos de arco.
+
+En una partitura propia, lo elegido se guarda en la nota (campo `v` de `score`); en las que vienen con la app, aparte (localStorage `violin.bows`).
+
 ### La pausa
 
 «⏸ Pausa» para en cualquier momento de «Empezar», «Concierto» y «Escuchar», y «▶ Seguir» continúa desde ahí, sin perder lo ya tocado. En «Concierto» la música retrocede hasta cuatro tiempos y cuenta otra vez hasta el sitio donde se paró, para dar tiempo a colocar el violín; las notas que ya tenían resultado lo conservan. En pausa también se pueden cambiar la velocidad y el metrónomo. Si se apaga la pantalla o se va a otra app, se queda en pausa. En «Empezar», el rato en pausa no cuenta como tiempo buscando la nota.
 
 ### La cuenta atrás
 
-En «Empezar» no hay ritmo ni arcos: cuando la nota está afinada se pone verde, cuenta 2, 1 (un segundo cada número) mientras se mantiene y pasa a la siguiente. En «Mantener cada nota» se elige de 1 a 5 segundos. Un corte de hasta 1,5 s, como un cambio de arco, deja la cuenta parada; si se desafina más de 0,3 s, empieza otra vez. Dos notas iguales seguidas no piden cambio de arco: la cuenta se repite. Las notitas de adorno siguen siendo cortas. El tiempo del resumen es lo que se tarda en encontrar la nota, sin la cuenta.
+En «Empezar» no hay ritmo, y el arco solo se indica en la primera nota: cuando la nota está afinada se pone verde, cuenta 2, 1 (un segundo cada número) mientras se mantiene y pasa a la siguiente. En «Mantener cada nota» se elige de 1 a 5 segundos. Un corte de hasta 1,5 s, como un cambio de arco, deja la cuenta parada; si se desafina más de 0,3 s, empieza otra vez. Dos notas iguales seguidas no piden cambio de arco: la cuenta se repite. Las notitas de adorno siguen siendo cortas. El tiempo del resumen es lo que se tarda en encontrar la nota, sin la cuenta.
 
 ### De oído
 
