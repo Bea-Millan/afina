@@ -119,7 +119,7 @@ Un PDF suelto dentro de la carpeta cuenta como una pieza.
 
 Al lado de cada pieza deja el `.musicxml` y un `… - revisar.html` con la foto junto a lo leído. Las notas pequeñas del piano se marcan como notas guía (`<cue/>`), se ven en azul en el informe y Afina las quita. Para reconocerlas compara su tamaño y mira si el violín está en silencio. Una pieza ya hecha se vuelve a leer con `--repetir`. Una nota mal leída que dure lo mismo no sale marcada: hay que compararlo siempre.
 
-También lee los números de dedo que van encima de las notas, y de ellos saca Afina la posición. Los que van debajo del pentagrama no se usan, porque suelen ser otra digitación. Los números que tocan otro signo a veces se pierden.
+También lee los números de dedo que van encima de las notas, y de ellos saca Afina la posición. Los que van debajo del pentagrama no se usan, porque suelen ser otra digitación. La excepción son los trozos con «sul G» y raya discontinua: ahí sí se leen, y se entiende que todo va en esa cuerda. Los números que tocan otro signo a veces se pierden.
 
 Para marcar la posición a mano, se pinta con rotulador (la nota, o una raya por encima), se escanea **en color** y se dice qué es cada color:
 

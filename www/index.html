@@ -754,7 +754,7 @@
       const open = STRINGS.findIndex((x) => x.midi === midi);
       if (open >= 0) return { string: open, finger: 0 };
     } else if (f) {
-      const string = OPEN_LINES.findIndex((o) => line - o === f + h - 1 || (f === 4 && line - o === h + 4));
+      const string = OPEN_LINES.findIndex((o) => line - o === f + h - 1 || (f === 4 && line - o === h + 4) || (f === 1 && h > 1 && line - o === h - 1));
       if (string >= 0) return { string, finger: f };
     }
     if (h === 1 && fingering(midi)) return fingering(midi);
@@ -835,6 +835,13 @@
           const h = l - o - f + 1;
           return h >= 1 && h <= MAX_HAND ? [h] : [];
         }));
+        // El primer dedo, un semitono hacia atrás (Do♯ y Re con el 1): la mano no se mueve si el siguiente número
+        // sigue cuadrando con donde estaba.
+        const [l1, f1, , midi1] = marks.length === 1 ? marks[0] : [];
+        if (f1 === 1 && now > 1 && spots.includes(now - 1) && lineMidi(l1 + 1, 0) - midi1 === 1) {
+          const next = all.slice(all.indexOf(it) + 1).find((x) => !x.c && x.ff?.some(([, f]) => f > 0));
+          if (next?.ff.some(([l, f]) => f > 0 && OPEN_LINES.some((o) => l - o - f + 1 === now))) spots.splice(0, spots.length, now);
+        }
         const far = (h) => Math.abs(h - now) + h * 0.6;
         const next = spots.length && !it.c ? spots.reduce((a, b) => (far(b) < far(a) ? b : a)) : now;
         if (next !== now) { now = next; fixed = false; } else if (fixed) { /* se queda */ } else if (Math.max(...lines) - OPEN_LINES[3] > now + 4) now = Math.min(MAX_HAND, Math.max(...lines) - OPEN_LINES[3] - 3);

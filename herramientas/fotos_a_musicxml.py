@@ -410,7 +410,7 @@ def leer_letras(trozos):
 
 
 def buscar_numeros(imagen, pentagramas):
-    """[(x, y, dedo)] de los números sueltos del 0 al 4 que hay en la foto."""
+    """[(x, y, dedo, suelto)] de los números del 0 al 4 que hay en la foto. Suelto es que no tiene nada justo debajo."""
     import cv2
     import numpy as np
 
@@ -420,6 +420,19 @@ def buscar_numeros(imagen, pentagramas):
     tinta = np.where(gris < 140, 255, 0).astype(np.uint8)
     limpia = sin_lineas(tinta, espacio)
     n, etiquetas, cajas, _ = cv2.connectedComponentsWithStats(limpia, connectivity=8)
+    # A un 2 mal impreso se le separa la base: se vuelve a juntar con lo de encima.
+    for i in range(1, n):
+        x, y, ancho, alto, area = (int(v) for v in cajas[i])
+        if not (0.65 * espacio < alto < 1.15 * espacio and 0.4 * espacio < ancho < espacio):
+            continue
+        for j in set(np.unique(etiquetas[y + alto:y + alto + round(0.25 * espacio), x:x + ancho])) - {0, i}:
+            x2, y2, ancho2, alto2, area2 = (int(v) for v in cajas[j])
+            if 0.3 * espacio < ancho2 < 1.1 * espacio and alto2 < 0.45 * espacio and y2 >= y + alto - 2:
+                etiquetas[etiquetas == j] = i
+                cajas[j] = 0
+                izquierda, derecha = min(x, x2), max(x + ancho, x2 + ancho2)
+                cajas[i] = izquierda, y, derecha - izquierda, y2 + alto2 - y, area + area2
+                break
     letras = []
     for i in range(1, n):
         x, y, ancho, alto, area = (int(v) for v in cajas[i])
@@ -432,7 +445,7 @@ def buscar_numeros(imagen, pentagramas):
         hueco = xb - (xa + wa)
         return -0.2 * espacio < hueco < 0.45 * espacio and xb > xa and min(ya + ha, yb + hb) - max(ya, yb) > 0.5 * min(ha, hb)
 
-    buenas = []
+    buenas, sueltas = [], set()
     for a in letras:
         cerca = [b for b in letras if b is not a and abs(b[1] - a[1]) < 4 * espacio and abs(b[2] - a[2]) < 2 * espacio]
         antes = [b for b in cerca if junto(b, a)]
@@ -445,7 +458,7 @@ def buscar_numeros(imagen, pentagramas):
         centro, base = x + ancho // 2, y + alto + round(0.15 * espacio)
         debajo = tinta[base:base + round(1.6 * espacio), max(0, centro - round(0.45 * espacio)):centro + round(0.45 * espacio)]
         if np.count_nonzero(debajo) < 0.05 * espacio**2:
-            continue
+            sueltas.add(a[0])
         buenas.append(a)
     if not buenas:
         return []
@@ -463,34 +476,107 @@ def buscar_numeros(imagen, pentagramas):
         # Un trozo de ligadura o un silencio se parecen a un 1, pero no tienen el palo recto.
         if texto == "1" and (etiquetas[y:y + alto, x:x + ancho] == i).mean(axis=0).max() < 0.75:
             continue
-        numeros.append((x + ancho / 2, y + alto / 2, int(texto)))
+        numeros.append((x + ancho / 2, y + alto / 2, int(texto), i in sueltas))
     return numeros
+
+
+def buscar_cuerdas(imagen, pentagramas):
+    """[(pentagrama, x inicial, x final, cuerda)] de lo que va en una sola cuerda: «sul G» y su raya discontinua.
+
+    Si la raya llega al final del pentagrama, vale también para la del siguiente.
+    """
+    import cv2
+    import numpy as np
+
+    espacio = espacio_de(pentagramas)
+    foto = np.asarray(imagen)
+    gris = cv2.cvtColor(foto, cv2.COLOR_RGB2GRAY)
+    tinta = np.where(gris < 0.55 * np.maximum(color_del_papel(gris), 40), 255, 0).astype(np.uint8)
+    _, _, cajas, _ = cv2.connectedComponentsWithStats(tinta, connectivity=8)
+    guiones = [(x, y, a, h) for x, y, a, h, area in cajas[1:].tolist() if 0.7 * espacio < a < 4 * espacio and h < 0.45 * espacio and area > 0.5 * a * h]
+    tramos, sigue = [], None
+    for p in sorted(pentagramas, key=lambda p: (p[2], p[0])):
+        izquierda, derecha, arriba, _ = p
+        techo = max((b for _, _, _, b in pentagramas if b < arriba), default=0)
+        techo = max(arriba - 8 * espacio, techo + 0.4 * (arriba - techo))
+        mejor = []
+        for _, y0, _, _ in (zona := [g for g in guiones if techo < g[1] < arriba - 0.5 * espacio and izquierda - espacio < g[0] < derecha + espacio]):
+            fila = sorted(g for g in zona if abs(g[1] - y0) < 0.35 * espacio)
+            # Los guiones van seguidos, con huecos parecidos.
+            raya = fila[:1]
+            for g in fila[1:]:
+                if g[0] - (raya[-1][0] + raya[-1][2]) < 3.5 * espacio:
+                    raya.append(g)
+                elif len(raya) >= 3:
+                    break
+                else:
+                    raya = [g]
+            if len(raya) >= 3 and len(raya) > len(mejor):
+                mejor = raya
+        if not mejor:
+            sigue = None
+            continue
+        x, y, _, alto = mejor[0]
+        x1, x2 = max(0, round(x - 6 * espacio)), max(1, round(x - 0.2 * espacio))
+        letrero = foto[max(0, round(y - 1.2 * espacio)):round(y + alto + 1.2 * espacio), x1:x2]
+        texto = leer_letras([cv2.cvtColor(letrero, cv2.COLOR_RGB2BGR)])[0][0] if min(letrero.shape[:2]) > 8 else ""
+        if marca := re.search(r"s[uo][l1I]\s*([GDAE])", texto):
+            sigue = 4 - "GDAE".index(marca[1])
+        elif x > izquierda + 9 * espacio or re.search(r"8|va", texto):
+            sigue = None
+        final = mejor[-1][0] + mejor[-1][2]
+        if sigue:
+            tramos.append((p, x1 if marca else izquierda, final + espacio, sigue))
+        if final < derecha - 4 * espacio:
+            sigue = None
+    return tramos
 
 
 def poner_dedos(grupos, imagen, pentagramas):
     """Escribe en cada nota el número de dedo que tiene encima. Devuelve cuántos ha puesto.
 
-    Los que van por debajo se dejan: suelen ser otra digitación, para elegir.
+    Los que van por debajo se dejan, porque suelen ser otra digitación, para elegir. Menos en un «sul G», donde la
+    raya ocupa el sitio de arriba: ahí valen si la nota no tiene otro encima.
     """
     if not pentagramas:
         return 0
-    espacio, suyos = espacio_de(pentagramas), {}
-    for x, y, dedo in buscar_numeros(imagen, pentagramas):
+    espacio, suyos, debajo, cuerdas = espacio_de(pentagramas), {}, {}, {}
+    tramos = buscar_cuerdas(imagen, pentagramas)
+    for i, (_, nx, ny, _) in enumerate(grupos):
+        suyo = pentagrama_de(nx, ny, pentagramas)
+        cuerdas[i] = next((cuerda for p, x1, x2, cuerda in tramos if p == suyo and x1 <= nx <= x2), None)
+    for x, y, dedo, suelto in buscar_numeros(imagen, pentagramas):
+        cerca = [(abs(nx - x), i) for i, (_, nx, ny, _) in enumerate(grupos) if cuerdas[i] and abs(nx - x) < 0.9 * espacio
+                 and 0.8 * espacio < y - ny < 6 * espacio and y > pentagrama_de(nx, ny, pentagramas)[3]]
+        if cerca:
+            debajo.setdefault(min(cerca)[1], []).append((-y, dedo))
+            continue
+        if suelto:
+            continue
         cerca = []
         # Si está mucho más cerca del pentagrama de arriba que de la nota, es la digitación de abajo de aquel.
         encima = max((abajo for p1, p2, _, abajo in pentagramas if p1 <= x <= p2 and abajo < y + 0.5 * espacio), default=float("-inf"))
         for i, (notas, nx, ny, _) in enumerate(grupos):
-            # Pegado a una notita de adorno solo está su palo tachado, que parece un 1.
-            if notas[0].find("grace") is not None and ny - y < 2.2 * espacio:
-                continue
             izquierda, derecha, arriba, abajo = pentagrama_de(nx, ny, pentagramas)
+            if notas[0].find("grace") is not None:
+                # Las notitas son tan pequeñas que su punto suele caer en el palo: la altura sale de la nota (Mi4, abajo).
+                ny = abajo - (linea_de(notas[0]) - 30) * (abajo - arriba) / 8
+                # Pegado a una notita solo está su palo tachado, que parece un 1.
+                if ny - y < 2.2 * espacio:
+                    continue
             # Encima de la nota y del pentagrama (o casi), sin otro pentagrama en medio.
             if abs(nx - x) < 0.9 * espacio and 0.8 * espacio < ny - y < 10 * espacio and y < arriba + 0.6 * espacio \
                     and y - encima > 0.6 * (min(ny, arriba) - y) \
                     and not any(a <= ny and b > y and (a, b) != (arriba, abajo) and p1 <= x <= p2 for p1, p2, a, b in pentagramas):
                 cerca.append((abs(nx - x), i))
         if cerca:
-            suyos.setdefault(min(cerca)[1], []).append((y, dedo))
+            lejos, i = min(cerca)
+            # En un grupito de adorno, el número es de la primera.
+            if grupos[i][0][0].find("grace") is not None:
+                i = min(j for d, j in cerca if d < lejos + 0.5 * espacio and grupos[j][0][0].find("grace") is not None)
+            suyos.setdefault(i, []).append((y, dedo))
+    for i, dedos in debajo.items():
+        suyos.setdefault(i, dedos)
     puestos = 0
     for i, dedos in suyos.items():
         notas, compas = grupos[i][0], grupos[i][3]
@@ -498,11 +584,16 @@ def poner_dedos(grupos, imagen, pentagramas):
         # El 3 de un tresillo va sobre la nota del medio.
         if dedos[-1] == 3 and es_centro_de_tresillo(notas[0], compas):
             continue
+        # Un 0 en una nota que no es cuerda al aire es un armónico: el dedo es el otro número.
+        if len(notas) == 1 and len(dedos) > 1 and dedos[-1] == 0 and linea_de(notas[0]) not in LINEAS_AL_AIRE:
+            dedos.pop()
         # En un acorde, de arriba abajo; en una nota sola, el más cercano.
         pares = zip(notas, dedos) if len(notas) > 1 and len(dedos) == len(notas) else [(notas[0], dedos[-1])] if len(notas) == 1 else []
         for nota, dedo in pares:
             tecnica = hijo(hijo(nota, "notations", antes=("lyric",)), "technical")
             ET.SubElement(tecnica, "fingering").text = str(dedo)
+            if cuerdas[i]:
+                ET.SubElement(tecnica, "string").text = str(cuerdas[i])
             puestos += 1
     return puestos
 
