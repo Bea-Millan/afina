@@ -17,17 +17,23 @@ concurrency:
   group: web
   cancel-in-progress: true
 
+# En dos trabajos: si falla la publicación, se repite sola, sin subir otra vez los archivos (con dos copias falla).
 jobs:
-  web:
+  hacer:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.pages.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - run: node herramientas/hacer_web.js
       - uses: actions/upload-pages-artifact@v5
         with:
           path: web
+
+  publicar:
+    needs: hacer
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
       - id: pages
         uses: actions/deploy-pages@v5
