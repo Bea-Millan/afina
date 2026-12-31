@@ -127,7 +127,7 @@ Para marcar la posición a mano, se pinta con rotulador (la nota, o una raya por
 uv run fotos_a_musicxml.py "Mis partituras" --colores "amarillo=3 azul=4"
 ```
 
-O se deja en un `colores.json` dentro de la carpeta, y vale siempre: `{"amarillo": 3, "azul": 4}`. Colores: amarillo, naranja, rojo, rosa, morado, azul y verde. Lo que no está pintado es primera, salvo que un número de dedo diga otra cosa; donde hay color, manda el color. En el MusicXML queda escrito «3ª pos.» donde cambia, y se puede corregir en MuseScore. Las piezas ya hechas necesitan `--repetir`, que borra las correcciones.
+O se deja en un `colores.json` dentro de la carpeta, y vale siempre: `{"amarillo": 3, "azul": 4}`. Colores: amarillo, naranja, rojo, rosa, morado, azul y verde. Sirven también los tonos suaves; el rosa y el morado claros se parecen mucho, así que conviene comprobarlos. Lo que no está pintado es primera, salvo que un número de dedo diga otra cosa; donde hay color, manda el color. En el MusicXML queda escrito «3ª pos.» donde cambia, y se puede corregir en MuseScore. Las piezas ya hechas necesitan `--repetir`, que borra las correcciones.
 
 Las fotos y partituras de cada usuario no se suben al repo.
 

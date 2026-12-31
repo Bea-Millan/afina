@@ -241,7 +241,7 @@ def marcar_piano(raiz, cabezas):
 
 LINEAS_AL_AIRE = (25, 29, 33, 37)  # Sol3, Re4, La4 y Mi5, contando notas desde el Do0
 # Tono (en grados) en el que empieza cada color de rotulador.
-COLORES = ((0, "rojo"), (12, "naranja"), (42, "amarillo"), (72, "verde"), (165, "azul"), (250, "morado"), (290, "rosa"), (345, "rojo"))
+COLORES = ((0, "rojo"), (12, "naranja"), (42, "amarillo"), (72, "verde"), (165, "azul"), (250, "morado"), (299, "rosa"), (345, "rojo"))
 
 
 def leer_colores(texto):
@@ -552,9 +552,15 @@ def separar_colores(imagen):
 
     rgb = np.asarray(imagen).astype(np.float32)
     limpio = np.clip(rgb / np.maximum(color_del_papel(np.asarray(imagen)), 60), 0, 1)
-    limpio = cv2.GaussianBlur(limpio, (5, 5), 0)
-    hsv = cv2.cvtColor(limpio, cv2.COLOR_RGB2HSV)
-    tono = np.where((hsv[..., 1] > 0.22) & (hsv[..., 2] > 0.5), hsv[..., 0], -1)
+    # El color de cada punto es la media de lo claro que tiene cerca: así no cuenta la tinta, y un rotulador
+    # muy suave (un rosa casi blanco) se distingue del ruido del papel.
+    ancho = max(1.5, limpio.shape[1] / 400)
+    claro = (limpio.max(axis=2) > 0.9).astype(np.float32)
+    suave = cv2.GaussianBlur(limpio * claro[..., None], (0, 0), ancho)
+    peso = cv2.GaussianBlur(claro, (0, 0), ancho)
+    hsv = cv2.cvtColor(suave / np.maximum(peso, 1e-3)[..., None], cv2.COLOR_RGB2HSV)
+    papel = float(np.median(hsv[..., 1]))
+    tono = np.where((hsv[..., 1] > max(0.035, 3 * papel)) & (peso > 0.4), hsv[..., 0], -1)
     pintado = cv2.dilate((tono >= 0).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
     # Donde hay rotulador, el canal más claro: la tinta negra sigue negra y el color desaparece.
     claro = np.where(pintado[..., None], np.clip(limpio.max(axis=2, keepdims=True) * 255, 0, 255), rgb)
@@ -562,15 +568,20 @@ def separar_colores(imagen):
 
 
 def color_de(tonos, minimo, colores):
-    """El color que más hay entre esos puntos, si es uno de los elegidos y pasa del mínimo."""
+    """El color que más hay en ese trozo, si es uno de los elegidos y va de lado a lado (con al menos «minimo» de alto).
+
+    Lo que solo asoma por un lado es el rotulador de la nota vecina.
+    """
     import numpy as np
 
+    if not tonos.size or ((tonos >= 0).sum(axis=0) >= minimo).mean() < 0.65:
+        return None
     nombres = np.searchsorted([d for d, _ in COLORES], tonos[tonos >= 0], side="right") - 1
     cuenta = {}
     for k, n in zip(*np.unique(nombres, return_counts=True)):
         nombre = COLORES[k][1]
         cuenta[nombre] = cuenta.get(nombre, 0) + int(n)
-    cuenta = {c: n for c, n in cuenta.items() if c in colores and n >= minimo}
+    cuenta = {c: n for c, n in cuenta.items() if c in colores and n >= minimo * tonos.shape[1] / 2}
     return max(cuenta, key=cuenta.get) if cuenta else None
 
 
@@ -590,10 +601,10 @@ def poner_posiciones(grupos, tono, pentagramas, colores, posicion):
         techo = arriba - min(8 * espacio, 0.6 * (arriba - max(encima)) if encima else 8 * espacio)
         x1, x2 = max(0, round(x - 0.6 * espacio)), round(x + 0.6 * espacio)
         cabeza = tono[max(0, round(y - espacio)):round(y + espacio), x1:x2]
-        color = color_de(cabeza, 0.25 * cabeza.size, colores)
+        color = color_de(cabeza, 0.4 * espacio, colores)
         if not color:
             columna = tono[max(0, round(min(techo, y - espacio))):round(y), x1:x2]
-            color = color_de(columna, 0.2 * espacio * 1.2 * espacio, colores)
+            color = color_de(columna, 0.25 * espacio, colores)
         pintadas.append(color)
     # Una nota suelta sin color entre dos del mismo es un descuido.
     for i in range(1, len(pintadas) - 1):
