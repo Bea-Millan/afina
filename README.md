@@ -137,6 +137,8 @@ Al lado de cada pieza deja el `.musicxml` y un `… - revisar.html` con la foto 
 
 También lee los números de dedo que van encima de las notas, y de ellos saca Afina la posición. Los que van debajo del pentagrama no se usan, porque suelen ser otra digitación. La excepción son los trozos con «sul G» y raya discontinua: ahí sí se leen, y se entiende que todo va en esa cuerda. Los números que tocan otro signo a veces se pierden.
 
+Muchas partituras solo ponen el «3» en los primeros tresillos. Si a un compás de 4/4, 3/4, 2/4 o 2/2 le sobra tiempo, cada grupo de tres corcheas unidas pasa a ser un tresillo, siempre que así cuadre mejor (`poner_tresillos`). El programa dice en cuántos compases lo ha hecho.
+
 Los signos de arco impresos encima de las notas (la V y la puerta) se leen comparando su forma (`buscar_arcos`) y salen como `<up-bow/>` y `<down-bow/>`. Comprobado a ojo en nueve páginas de dos libros escaneados: de 104 signos, 103 en su nota, uno sin poner y ninguno al revés. En dos de esas páginas, que no se usaron para ajustarlo, 25 de 26. Los escritos a mano no se han probado, y los que van debajo del pentagrama no se leen.
 
 Para marcar la posición a mano, se pinta con rotulador (la nota, o una raya por encima), se escanea **en color** y se dice qué es cada color:
@@ -145,7 +147,7 @@ Para marcar la posición a mano, se pinta con rotulador (la nota, o una raya por
 uv run fotos_a_musicxml.py "Mis partituras" --colores "amarillo=3 azul=4"
 ```
 
-O se deja en un `colores.json` dentro de la carpeta, y vale siempre: `{"amarillo": 3, "azul": 4}`. Colores: amarillo, naranja, rojo, rosa, morado, azul y verde. Sirven también los tonos suaves; el rosa y el morado claros se parecen mucho, así que conviene comprobarlos. Lo que no está pintado es primera, salvo que un número de dedo diga otra cosa; donde hay color, manda el color. En el MusicXML queda escrito «3ª pos.» donde cambia, y se puede corregir en MuseScore. Las piezas ya hechas necesitan `--repetir`, que borra las correcciones.
+O se deja en un `colores.json` dentro de la carpeta, y vale siempre: `{"amarillo": 3, "azul": 4}`. Colores: amarillo, naranja, rojo, rosa, morado, azul y verde. Sirven también los tonos suaves; el rosa y el morado claros se parecen mucho, así que conviene comprobarlos. Una nota suelta con color solo por encima se toma por una mancha. Lo que no está pintado es primera, salvo que un número de dedo diga otra cosa; donde hay color, manda el color. En el MusicXML queda escrito «3ª pos.» donde cambia, y se puede corregir en MuseScore. Las piezas ya hechas necesitan `--repetir`, que borra las correcciones.
 
 Las fotos y partituras de cada usuario no se suben al repo.
 

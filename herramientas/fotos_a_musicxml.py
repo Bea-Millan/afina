@@ -428,7 +428,7 @@ def leer_letras(trozos):
 
 
 def buscar_numeros(imagen, pentagramas):
-    """[(x, y, dedo, suelto)] de los números del 0 al 4 que hay en la foto. Suelto es que no tiene nada justo debajo."""
+    """[(x, y, dedo, suelto, grande)] de los números del 0 al 4 de la foto. Suelto es que no tiene nada justo debajo."""
     import cv2
     import numpy as np
 
@@ -494,8 +494,10 @@ def buscar_numeros(imagen, pentagramas):
         # Un trozo de ligadura o un silencio se parecen a un 1, pero no tienen el palo recto.
         if texto == "1" and (etiquetas[y:y + alto, x:x + ancho] == i).mean(axis=0).max() < 0.75:
             continue
-        numeros.append((x + ancho / 2, y + alto / 2, int(texto), i in sueltas))
-    return numeros
+        numeros.append((x + ancho / 2, y + alto / 2, int(texto), i in sueltas, alto))
+    # El 3 de los tresillos suele ser más alto que los números de dedo.
+    normal = median([n[4] for n in numeros if n[2] != 3] or [n[4] for n in numeros] or [1])
+    return [(x, y, dedo, suelto, alto > 1.15 * normal) for x, y, dedo, suelto, alto in numeros]
 
 
 def buscar_cuerdas(imagen, pentagramas):
@@ -571,7 +573,7 @@ def notas_bajo(x, y, grupos, pentagramas):
     return cerca
 
 
-def poner_dedos(grupos, imagen, pentagramas):
+def poner_dedos(grupos, imagen, pentagramas, tresillos=()):
     """Escribe en cada nota el número de dedo que tiene encima. Devuelve cuántos ha puesto.
 
     Los que van por debajo se dejan, porque suelen ser otra digitación, para elegir. Menos en un «sul G», donde la
@@ -579,12 +581,12 @@ def poner_dedos(grupos, imagen, pentagramas):
     """
     if not pentagramas:
         return 0
-    espacio, suyos, debajo, cuerdas = espacio_de(pentagramas), {}, {}, {}
+    espacio, suyos, debajo, cuerdas, grandes = espacio_de(pentagramas), {}, {}, {}, set()
     tramos = buscar_cuerdas(imagen, pentagramas)
     for i, (_, nx, ny, _) in enumerate(grupos):
         suyo = pentagrama_de(nx, ny, pentagramas)
         cuerdas[i] = next((cuerda for p, x1, x2, cuerda in tramos if p == suyo and x1 <= nx <= x2), None)
-    for x, y, dedo, suelto in buscar_numeros(imagen, pentagramas):
+    for x, y, dedo, suelto, grande in buscar_numeros(imagen, pentagramas):
         cerca = [(abs(nx - x), -ny, i) for i, (_, nx, ny, _) in enumerate(grupos) if cuerdas[i] and abs(nx - x) < 0.9 * espacio
                  and 0.8 * espacio < y - ny < 6 * espacio and y > pentagrama_de(nx, ny, pentagramas)[3]]
         if cerca:
@@ -599,14 +601,17 @@ def poner_dedos(grupos, imagen, pentagramas):
             if grupos[i][0][0].find("grace") is not None:
                 i = min(j for d, j in cerca if d < lejos + 0.5 * espacio and grupos[j][0][0].find("grace") is not None)
             suyos.setdefault(i, []).append((y, dedo))
+            if grande:
+                grandes.add((i, y))
     for i, dedos in debajo.items():
         suyos.setdefault(i, dedos)
-    puestos = 0
+    puestos, sin_su_3 = 0, {n for compas in tresillos for n in compas}
     for i, dedos in suyos.items():
         notas, compas = grupos[i][0], grupos[i][3]
+        es_grande = (i, max(dedos)[0]) in grandes
         dedos = [d for _, d in sorted(dedos)]
-        # El 3 de un tresillo va sobre la nota del medio.
-        if dedos[-1] == 3 and es_centro_de_tresillo(notas[0], compas):
+        # El 3 de un tresillo va sobre la nota del medio. Si homr no lo ha visto, solo lo es si es más grande que los de dedo.
+        if dedos[-1] == 3 and (es_grande or notas[0] not in sin_su_3) and es_centro_de_tresillo(notas[0], compas):
             continue
         # Un 0 en una nota que no es cuerda al aire es un armónico: el dedo es el otro número.
         if len(notas) == 1 and len(dedos) > 1 and dedos[-1] == 0 and linea_de(notas[0]) not in LINEAS_AL_AIRE:
@@ -730,6 +735,55 @@ def poner_arcos(grupos, imagen, pentagramas):
     return len(suyos)
 
 
+def poner_tresillos(raiz):
+    """Muchos libros solo escriben el «3» en los primeros tresillos. En los compases a los que les sobra tiempo,
+    cada grupo de tres corcheas unidas por su barra pasa a ser un tresillo. Devuelve las notas cambiadas, compás por compás.
+    """
+    divisiones, esperado, cambiadas = 1, None, []
+    for parte in raiz.iter("part"):
+        # En un tresillo, la negra tiene que poder partirse en tres.
+        if any(int(d.text) % 3 for d in parte.iter("divisions")):
+            for el in [*parte.iter("divisions"), *parte.iter("duration")]:
+                el.text = str(int(el.text) * 3)
+        for compas in parte.findall("measure"):
+            for at in compas.findall("attributes"):
+                divisiones = int(at.findtext("divisions") or divisiones)
+                if (t := at.find("time")) is not None and t.find("beats") is not None:
+                    esperado = Fraction(int(t.findtext("beats")) * 4, int(t.findtext("beat-type"))) if t.findtext("beat-type") in ("2", "4") else None
+            if esperado is None or compas.find("backup") is not None:
+                continue
+            grupos, este, suelta = [], [], None
+            for nota in compas.findall("note"):
+                if nota.find("grace") is not None:
+                    continue
+                barra = nota.findtext("beam[@number='1']")
+                if barra == "begin":
+                    este = [suelta] if suelta is not None else []
+                # A veces homr deja sin barra la primera del grupo.
+                if nota.find("chord") is None:
+                    suelta = nota if not barra and nota.findtext("type") == "eighth" and nota.find("rest") is None else None
+                if nota.find("chord") is not None or barra:
+                    este.append(nota)
+                if barra == "end":
+                    solas = [n for n in este if n.find("chord") is None]
+                    if len(solas) == 3 and all(n.findtext("type") == "eighth" and n.find("dot") is None and n.find("time-modification") is None for n in solas):
+                        grupos.append(este)
+                    este = []
+            # Cada tresillo quita media negra. Solo se cambian si el compás cuadra mejor así.
+            sobra = duracion(compas, divisiones) - esperado
+            if not grupos or abs(sobra - Fraction(len(grupos), 2)) >= sobra:
+                continue
+            cambiadas.append([n for grupo in grupos for n in grupo])
+            for grupo in grupos:
+                for nota in grupo:
+                    nota.find("duration").text = str(divisiones // 3)
+                    cambio = ET.Element("time-modification")
+                    ET.SubElement(cambio, "actual-notes").text = "3"
+                    ET.SubElement(cambio, "normal-notes").text = "2"
+                    nota.insert(list(nota).index(nota.find("type")) + 1, cambio)
+    return cambiadas
+
+
 def es_centro_de_tresillo(nota, compas):
     if nota.findtext("time-modification/actual-notes") != "3":
         return False
@@ -817,7 +871,7 @@ def poner_posiciones(grupos, tono, pentagramas, colores, posicion):
     if not pentagramas:
         return posicion, 0
     espacio = espacio_de(pentagramas)
-    pintadas = []
+    pintadas, lejos = [], set()
     for _, x, y, _ in grupos:
         izquierda, derecha, arriba, _ = pentagrama_de(x, y, pentagramas)
         encima = [abajo for p1, p2, _, abajo in pentagramas if abajo < arriba and p1 <= x <= p2]
@@ -828,11 +882,15 @@ def poner_posiciones(grupos, tono, pentagramas, colores, posicion):
         if not color:
             columna = tono[max(0, round(min(techo, y - espacio))):round(y), x1:x2]
             color = color_de(columna, 0.25 * espacio, colores)
+            lejos.add(len(pintadas))
         pintadas.append(color)
     # Una nota suelta sin color entre dos del mismo es un descuido.
     for i in range(1, len(pintadas) - 1):
         if not pintadas[i] and pintadas[i - 1] and pintadas[i - 1] == pintadas[i + 1]:
             pintadas[i] = pintadas[i - 1]
+        # Y una sola con color por encima, sin tocar la nota, es una mancha del rotulador.
+        elif i in lejos and not pintadas[i - 1] and not pintadas[i + 1]:
+            pintadas[i] = None
     for (notas, _, _, compas), color in zip(grupos, pintadas):
         ahora = colores[color] if color else 1
         if ahora != posicion:
@@ -1000,10 +1058,11 @@ def leer_pieza(nombre, salida, hojas, registro, colores=None):
                 continue
             tiempos = last_time_signatures(raiz)
             quitar_octavas_de_clave(raiz)
+            tresillos = poner_tresillos(raiz)
             pagina["piano"] = marcar_piano(raiz, cabezas)
             with contextlib.redirect_stderr(registro):
                 grupos = notas_de(raiz, cabezas, pentagramas) if pentagramas else []
-                dedos = poner_dedos(grupos, im, pentagramas)
+                dedos = poner_dedos(grupos, im, pentagramas, tresillos)
                 arcos = poner_arcos(grupos, im, pentagramas)
             pintadas = 0
             if colores:
@@ -1019,7 +1078,7 @@ def leer_pieza(nombre, salida, hojas, registro, colores=None):
             xmls.append(xml)
             if colores and not pintadas:
                 print("no veo ninguno de los colores (¿está escaneada en color?), ", end="")
-            print(f"{compases} compases, {len(pagina['dudosos'])} dudosos, {dedos} números de dedo, {arcos} signos de arco" + (f", {pintadas} notas con color" if colores else "") + (f", piano en {tramos(pagina['desde'] + i + 1 for i in pagina['piano'])}" if pagina["piano"] else "") + (" (foto pequeña: mejor con más resolución)" if max(im.size) < 1800 else ""))
+            print(f"{compases} compases, {len(pagina['dudosos'])} dudosos, {dedos} números de dedo, {arcos} signos de arco" + (f", tresillos sin su «3» en {len(tresillos)} compases" if tresillos else "") + (f", {pintadas} notas con color" if colores else "") + (f", piano en {tramos(pagina['desde'] + i + 1 for i in pagina['piano'])}" if pagina["piano"] else "") + (" (foto pequeña: mejor con más resolución)" if max(im.size) < 1800 else ""))
 
         if xmls:
             with contextlib.redirect_stderr(registro):
