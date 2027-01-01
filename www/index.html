@@ -331,7 +331,7 @@
     <ol id="webSteps">
       <li><b>De la tablet aquí.</b> En la app, dentro de «🎼 Añadir y corregir partituras», pulsa «📤 Pasar al ordenador». Con ese archivo, pulsa aquí «Añadir partitura». También puedes añadir un MusicXML.</li>
       <li><b>Corrige.</b> Elige la pieza y pulsa «✏️ Corregir esta partitura».</li>
-      <li><b>En papel.</b> «📄 Sacar en PDF» hace un PDF de la pieza elegida, con la posición de la mano encima de las notas. Sirve también para un MusicXML recién añadido, sin corregir nada.</li>
+      <li><b>En papel.</b> «📄 Sacar en PDF» hace un PDF de la pieza elegida, con la posición de la mano debajo de las notas. Sirve también para un MusicXML recién añadido, sin corregir nada.</li>
       <li><b>De aquí a la tablet.</b> Pulsa «💾 Descargar», pasa el archivo a la tablet y ábrelo en la app con «Añadir partitura».</li>
     </ol>
     <p class="muted" style="margin: 10px 0 0">Las partituras se quedan en este navegador y no se suben a ningún sitio. Si borras sus datos, se pierden: descarga las que quieras conservar.</p>
@@ -3382,8 +3382,8 @@
   // Reparte los compases en renglones que quepan en room. print = para el PDF, que además lleva lo de bar.w.
   function scoreLines(bars, room, print) {
     const time = { now: [4, 4] };
-    let key = 0;
-    const cells = [];
+    let key = 0, hand;
+    const cells = [], hands = hasHands(bars);
     bars.forEach((bar, b) => {
       const newKey = bar.k !== undefined && bar.k !== key, newTime = bar.t && (!b || bar.t.join() !== time.now.join());
       if (bar.k !== undefined) key = bar.k;
@@ -3395,6 +3395,8 @@
       const items = bar.seq ? bar.seq.map((it, k) => ({ ...it, a: barLength(bar.seq.slice(0, k)), pos: [b, k] })) : barItems(bar);
       const cell = { bar, first: b, last: b, key, newKey: newKey && b > 0, time: newTime ? bar.t : null, silent: silent ? 1 : 0, items, beams: [] };
       cell.beams = beamGroups(cell.items, time.now);
+      // En la primera nota de cada posición va un corchete, que necesita su sitio.
+      items.filter((it) => it.p).forEach((it) => { const h = handOf(it); it.turn = h !== hand; it.room = hands && it.turn && h ? 8 : 0; hand = h; });
       measureCell(cell);
       cells.push(cell);
     });
@@ -3476,7 +3478,7 @@
         seen.set(l, alter);
       });
       const size = it.g ? 0.65 : 1;
-      it.left = it.acc.length * 10 * size;
+      it.left = it.acc.length * 10 * size + (it.room || 0);
       it.adv = it.g ? 12 : 14 + Math.max(4, 13 + 9 * Math.log2(Math.max(it.d, 0.125) / 0.25)) + (it.o || 0) * 4;
       width += it.left + it.adv;
       if (!it.g) cell.loose += it.adv;
@@ -3528,10 +3530,10 @@
     all.forEach((it) => { art += it.rest ? drawRest(it) : drawNote(it, reach); });
     art += drawCurves(all, carry, from, width, reach, nextLine?.cells[0].items.find((it) => it.p && !it.g), over) + bars.join('');
     art += drawOver(all, reach, over, carry);
+    if (carry.hands) art += drawHands(all, reach, Math.max(bottom, ...all.filter((it) => it.room).map(handEnd)) + 14);
     if (carry.print || carry.tempos) {
       art += drawSigns(l, carry, from, width, reach, () => [top, bottom]);
     }
-    if (carry.hands) art += drawHands(all, width, reach, top - 6);
     const staff = [0, 10, 20, 30, 40].map((h) => line(0, h, width, h, 0.9)).join('');
     return { html: `<g stroke="currentColor" opacity=".6">${staff}</g>${art}`, top: top - 4, bottom: bottom + 4, spots, width, items: all };
   }
@@ -3539,22 +3541,22 @@
   const highest = (it) => lineY(it.p[it.p.length - 1][0]), lowest = (it) => lineY(it.p[0][0]);
   function around(it) { return { top: Math.min(-14, highest(it) - 12), bottom: Math.max(54, lowest(it) + 12) }; } // el recuadro amarillo
 
-  // La posición de la mano: una raya con su nombre por encima de cada tramo, a la misma altura en todo el renglón.
-  function drawHands(all, right, reach, y) {
-    const parts = [];
-    all.filter((it) => it.p).forEach((it) => {
-      const h = handOf(it), last = parts[parts.length - 1];
-      if (last && last.h === h) last.to = it.x + 12; else parts.push({ h, from: it.x - 1, to: it.x + 12 });
+  // La posición de la mano, como la apunta la profesora: un corchete delante de la nota en la que cambia y su número
+  // romano debajo, todos a la misma altura. Vale hasta el corchete siguiente; si sigue en otro renglón, se repite entre paréntesis.
+  const handEnd = (it) => Math.max(48, lowest(it) + 8); // hasta dónde baja el corchete
+  function drawHands(all, reach, y) {
+    let art = '', until = -Infinity;
+    all.filter((it) => it.p).forEach((it, k) => {
+      const h = handOf(it);
+      if (!h || (k && !it.turn)) return;
+      const x = it.x - it.acc.length * 10 * (it.g ? 0.65 : 1) - 6.5, top = Math.min(-8, highest(it) - 8), bottom = handEnd(it);
+      const name = it.turn ? ROMAN[h] : `(${ROMAN[h]})`, at = Math.max(x - 1, until + 4);
+      if (it.turn) { art += `<path d="M${(x + 5).toFixed(1)} ${top}H${x.toFixed(1)}V${bottom}H${(x + 5).toFixed(1)}" fill="none" stroke="${handColor(h)}" stroke-width="1.8"/>`; reach(top - 1); }
+      art += `<text x="${at.toFixed(1)}" y="${y.toFixed(1)}" font-size="15" font-weight="700" font-family="Georgia, serif" fill="${handColor(h)}">${name}</text>`;
+      until = at + [...name].reduce((sum, c) => sum + (c === 'V' ? 11 : 6.5), 0);
     });
-    reach(y - 14);
-    return parts.map(({ h, from, to }, k) => {
-      if (!h) return '';
-      const room = (parts[k + 1]?.from ?? right) - from, long = room > 72, name = long ? handName(h) : ROMAN[h];
-      const w = long ? name.length * 5.9 + 8 : [...name].reduce((sum, c) => sum + (c === 'I' ? 3.6 : 7.6), 8);
-      return `<g fill="${handColor(h)}" stroke="none"><rect x="${from.toFixed(1)}" y="${y - 13}" width="${w.toFixed(1)}" height="14" rx="4"/>`
-        + `<rect x="${from.toFixed(1)}" y="${y - 1}" width="${Math.max(to - from, 0).toFixed(1)}" height="2"/>`
-        + `<text x="${(from + w / 2).toFixed(1)}" y="${y - 2.5}" font-size="10.5" font-weight="700" text-anchor="middle" font-family="system-ui, sans-serif" fill="#fff">${name}</text></g>`;
-    }).join('');
+    reach(y + 3);
+    return art;
   }
 
   // Plicas juntas hacia el mismo lado y barras de unión.
@@ -3710,9 +3712,7 @@
     const { print } = carry;
     let art = '';
     all.forEach((it) => {
-      const h = it.p ? handOf(it) : carry.hand, isNew = h !== carry.hand; // la posición sigue de un renglón a otro
-      carry.hand = h;
-      const fingers = fingersOf(it, print, isNew), signs = print ? it.w : '';
+      const fingers = fingersOf(it, print, it.turn), signs = print ? it.w : '';
       if (!it.p || (!signs && !fingers.length)) return;
       const c = it.x + (it.g ? 4 : 6), tip = it.up ? it.tip : undefined;
       let y = Math.min(-3, highest(it) - (it.m === 's' && !it.up ? 14 : 8), (tip ?? 0) - 3, it.roof ?? 0);
@@ -3809,7 +3809,7 @@
   const textWidth = (text, size) => [...text.normalize('NFD').replace(/[\u0300-\u036f]/g, '')].reduce((t, c) => t + (HELVETICA[c.charCodeAt(0) - 32] ?? 370), 0) * size / 1000;
 
   // Pasa un dibujo SVG de los nuestros a instrucciones de PDF. Solo entiende lo que dibuja la partitura.
-  const PDF_FONTS = ['Helvetica', 'Helvetica-Bold', 'Times-Italic', 'Times-BoldItalic'];
+  const PDF_FONTS = ['Helvetica', 'Helvetica-Bold', 'Times-Italic', 'Times-BoldItalic', 'Times-Bold'];
   const num = (n) => String(+n.toFixed(3));
   function pdfText(text) { // en WinAnsi: las letras que no tiene pierden la tilde o salen como «?»
     const extra = { '–': 150, '—': 151, '‘': 145, '’': 146, '“': 147, '”': 148, '•': 149, '…': 133, '€': 128, '♯': 35, '♭': 98 };
@@ -3874,7 +3874,7 @@
       else if (tag === 'text') {
         const italic = el.getAttribute('font-style') === 'italic', bold = el.getAttribute('font-weight') === '700', size = n('font-size', 12), text = el.textContent;
         const w = el.getAttribute('text-anchor') === 'middle' ? textWidth(text, size) * (italic ? 0.9 : 1) : 0;
-        out += `BT ${fill}/F${(italic ? 2 : 0) + (bold ? 1 : 0)} ${num(size)} Tf 1 0 0 -1 ${num(n('x') - w / 2)} ${num(n('y'))} Tm ${pdfText(text)} Tj ET\n`;
+        out += `BT ${fill}/F${!italic && bold && el.getAttribute('font-family')?.includes('Georgia') ? 4 : (italic ? 2 : 0) + (bold ? 1 : 0)} ${num(size)} Tf 1 0 0 -1 ${num(n('x') - w / 2)} ${num(n('y'))} Tm ${pdfText(text)} Tj ET\n`;
       } else if (tag !== 'g' && tag !== 'svg') throw new Error(`marca ${tag}`);
       [...el.children].forEach((c) => { out += walk(c, now); });
       return `q\n${out}Q\n`;
