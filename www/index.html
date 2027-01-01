@@ -155,10 +155,11 @@
   .chip.judged.high { background: var(--high) !important; }
   .chip.judged.other, .chip.judged.missed { background: var(--panel2) !important; color: var(--ink); box-shadow: inset 0 0 0 2px var(--off); }
   #conMap { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 6px; }
-  #conMap span { background: var(--panel2); border: 2px solid var(--off); border-radius: 8px; padding: 4px 6px; font-size: 14px; font-weight: 700; }
-  #conMap span.good { background: var(--ok); border-color: var(--ok); color: #0E1020; }
-  #conMap span.low { background: var(--low); border-color: var(--low); color: #0E1020; }
-  #conMap span.high { background: var(--high); border-color: var(--high); color: #0E1020; }
+  #conMap > * { background: var(--panel2); border: 2px solid var(--off); border-radius: 8px; padding: 4px 6px; font-size: 14px; font-weight: 700; }
+  #conMap > *.good { background: var(--ok); border-color: var(--ok); color: #0E1020; }
+  #conMap > *.low { background: var(--low); border-color: var(--low); color: #0E1020; }
+  #conMap > *.high { background: var(--high); border-color: var(--high); color: #0E1020; }
+  #conMap button { min-height: 42px; min-width: 44px; }
   #conStars { font-size: 40px; line-height: 1; color: var(--mi); letter-spacing: 4px; }
 
   /* La partitura en pentagrama */
@@ -591,6 +592,7 @@
     <h2 id="conTitle" style="margin: 0 0 8px; font-size: 20px"></h2>
     <div id="conStars" role="img"></div>
     <p id="conHead" style="margin: 10px 0 0; font-size: 18px"></p>
+    <p id="conTap" class="hidden" style="margin: 12px 0 0; font-weight: 700">👆 Señala una nota para estudiar desde su compás</p>
     <div id="conMap"></div>
     <p class="muted" id="conLegend" style="margin: 0"></p>
     <div id="conPractice">
@@ -5206,7 +5208,8 @@
   // ---------- Estudiar un pasaje desde el concierto ----------
   // Se elige con el concierto en pausa o al acabar, sobre la pieza entera y con los fallos a la vista.
   // El pasaje se repite hasta que se pulse otra cosa; «hasta el final» se toca una vez.
-  function openStudy(bar) {
+  // bar = el compás por el que se empieza, si ya se ha señalado; at = la nota que se ha tocado en el resultado.
+  function openStudy(bar, at) {
     const notes = pickedNotes(), bars = notes && shownHands(pickedBars(notes));
     if (!bars) return;
     const keep = { song, idx };
@@ -5214,7 +5217,7 @@
     const offset = Math.min(...before);
     // En pausa, los fallos del concierto; si ya se estaba estudiando, los del pasaje.
     song.forEach((n, i) => { if (notes[offset + i]) notes[offset + i].result = n.result; });
-    song = notes; idx = concert ? Math.min(notes.length - 1, offset + idx) : Math.max(0, notes.findIndex((n) => n.result && n.result !== 'good'));
+    song = notes; idx = at !== undefined ? offset + at : concert ? Math.min(notes.length - 1, offset + idx) : Math.max(0, notes.findIndex((n) => n.result && n.result !== 'good'));
     document.body.classList.remove('inConcert');
     showGame(false);
     $('concertSummary').classList.add('hidden');
@@ -5615,8 +5618,14 @@
       + `${good} de ${done.length} notas afinadas y a tiempo.`
       + (done.length < scored.length ? ` Has parado en la nota ${done.length} de ${scored.length}.` : '')
       + (song.length > scored.length ? ' Las notitas de adorno no cuentan.' : '');
+    const canStudy = allBars()?.length > 1;
+    $('conTap').classList.toggle('hidden', !canStudy);
     $('conMap').replaceChildren(...done.map((n) => {
-      const el = document.createElement('span');
+      const el = document.createElement(canStudy ? 'button' : 'span');
+      if (canStudy) {
+        el.setAttribute('aria-label', `${n.name}, ${RESULTS[n.result].legend}. Estudiar desde el compás ${songBars[n.bar].n ?? n.bar + 1}`);
+        el.addEventListener('click', () => openStudy(n.bar + (rangeNow(allBars())?.[0] ?? 0), song.indexOf(n)));
+      }
       el.className = n.result;
       el.textContent = `${n.name} ${RESULTS[n.result].mark}`;
       return el;
@@ -5627,7 +5636,7 @@
     done.forEach((n) => groups.set(noteKey(n), [...(groups.get(noteKey(n)) || []), n]));
     const bad = (g) => g.filter((n) => n.result !== 'good').length;
     const worst = [...groups.values()].filter(bad).sort((a, b) => bad(b) - bad(a)).slice(0, 3);
-    $('conStudyBtn').classList.toggle('hidden', !(allBars()?.length > 1));
+    $('conStudyBtn').classList.toggle('hidden', !canStudy);
     $('conPractice').classList.toggle('hidden', !worst.length || silent);
     $('conTips').replaceChildren(...worst.map((g) => {
       const li = document.createElement('li');
