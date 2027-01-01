@@ -962,6 +962,56 @@ def compases_dudosos(raiz):
     return dudosos
 
 
+def numeros_de_libro(raices):
+    """Los números de los compases, seguidos de una página a otra y como en los libros: la anacrusa no cuenta (0) y
+    un compás partido por una repetición cuenta una sola vez (20 y 20b). Devuelve la lista de cada raíz."""
+    listas, esperado, cuenta, antes, partido = [], None, 0, None, False
+    for raiz in raices:
+        divisiones, lista = 1, []
+        for compas in next(raiz.iter("part")).findall("measure"):
+            for at in compas.findall("attributes"):
+                divisiones = int(at.findtext("divisions") or divisiones)
+                if (t := at.find("time")) is not None and t.find("beats") is not None:
+                    esperado = Fraction(int(t.findtext("beats")) * 4, int(t.findtext("beat-type")))
+            tiene = duracion(compas, divisiones)
+            corto = esperado is not None and tiene < esperado
+            casilla = compas.find("barline/ending[@type='start']") is not None
+            partido = corto and (antes is None or (not partido and not casilla and antes < esperado and antes + tiene == esperado))
+            if not partido:
+                cuenta += 1
+            lista.append(("0" if antes is None else f"{cuenta}b") if partido else str(cuenta))
+            antes = tiene
+        listas.append(lista)
+        for parte in raiz.iter("part"):
+            for compas, n in zip(parte.findall("measure"), lista):
+                compas.set("number", n)
+                if n == "0" or n.endswith("b"):
+                    compas.set("implicit", "yes")
+    return listas
+
+
+def quitar_ligaduras_sueltas(raiz):
+    """Una ligadura sin su final se dibuja hasta el final de la pieza. Se quitan las que no tienen pareja."""
+    for parte in raiz.iter("part"):
+        abiertas, sueltas = {}, []
+        for nota in parte.iter("note"):
+            ligaduras = [(marca, el) for marca in nota.findall("notations") for el in marca.findall("slur")]
+            for marca, el in sorted(ligaduras, key=lambda x: x[1].get("type") == "start"):
+                clave = el.get("number", "1")
+                if el.get("type") == "start":
+                    if clave in abiertas:
+                        sueltas.append(abiertas[clave])
+                    abiertas[clave] = marca, el
+                elif el.get("type") == "stop" and not abiertas.pop(clave, None):
+                    sueltas.append((marca, el))
+        for marca, el in [*sueltas, *abiertas.values()]:
+            marca.remove(el)
+        for nota in parte.iter("note"):
+            for marca in nota.findall("notations"):
+                if not len(marca):
+                    nota.remove(marca)
+
+
 def tramos(numeros):
     """[1, 2, 3, 7] -> «1-3, 7»"""
     grupos = []
@@ -1008,10 +1058,10 @@ def informe(nombre, paginas, archivo):
         if p["raiz"] is None:
             derecha = f"<p class=mal>Esta página no se ha podido leer y falta en el resultado. {html.escape(p['error'])}</p>"
         else:
-            lista = "".join(f"<li>Compás {p['desde'] + i + 1}: {html.escape(m)}</li>" for i, m in sorted(p["dudosos"].items()))
+            lista = "".join(f"<li>Compás {p['numeros'][i]}: {html.escape(m)}</li>" for i, m in sorted(p["dudosos"].items()))
             derecha = dibujar(p["raiz"], p["dudosos"]) + (f"<ul class=mal>{lista}</ul>" if lista else "<p>Todos los compases cuadran.</p>")
             if p["piano"]:
-                derecha += f"<p class=piano>Tomado por piano: compases {tramos(p['desde'] + i + 1 for i in p['piano'])}.</p>"
+                derecha += f"<p class=piano>Tomado por piano: compases {tramos(int(p['numeros'][i].rstrip('b')) for i in p['piano'])}.</p>"
         trozos.append(f"<h2>{html.escape(p['foto'])}</h2><section><img alt='Foto' src='data:image/jpeg;base64,{p['mini']}'>"
                       f"<div>{derecha}</div></section>")
     archivo.write_text(f"""<!DOCTYPE html><html lang="es"><meta charset="utf-8"><title>Revisar {html.escape(nombre)}</title>
@@ -1032,12 +1082,12 @@ def leer_pieza(nombre, salida, hojas, registro, colores=None):
     from homr.relieur import process_concat
 
     ajustes = homr.ProcessingConfig(False, False, False, False, -1, False, False, False, False)
-    paginas, xmls, tiempos, total, posicion = [], [], None, 0, 1
+    paginas, xmls, tiempos, posicion = [], [], None, 1
     with tempfile.TemporaryDirectory() as tmp:
         for n, (ruta, numero) in enumerate(hojas, 1):
             etiqueta = ruta.name if numero is None else f"{ruta.name}, página {numero}"
             print(f"  Página {n} de {len(hojas)} ({etiqueta})… ", end="", flush=True)
-            pagina = {"foto": etiqueta, "raiz": None, "error": "", "desde": total, "dudosos": {}, "piano": set(), "mini": ""}
+            pagina = {"foto": etiqueta, "raiz": None, "error": "", "numeros": [], "dudosos": {}, "piano": set(), "mini": ""}
             paginas.append(pagina)
             try:
                 copia = Path(tmp) / f"p{n:03}.png"
@@ -1070,19 +1120,20 @@ def leer_pieza(nombre, salida, hojas, registro, colores=None):
             ET.ElementTree(raiz).write(xml, encoding="UTF-8", xml_declaration=True)
             pagina["dudosos"] = compases_dudosos(raiz)
             compases = max((len(p.findall("measure")) for p in raiz.iter("part")), default=0)
-            for parte in raiz.iter("part"):
-                for i, m in enumerate(parte.findall("measure"), total + 1):
-                    m.set("number", str(i))
             pagina["raiz"] = raiz
-            total += compases
+            leidas = [p for p in paginas if p["raiz"] is not None]
+            for p, numeros in zip(leidas, numeros_de_libro([p["raiz"] for p in leidas])):
+                p["numeros"] = numeros
             xmls.append(xml)
             if colores and not pintadas:
                 print("no veo ninguno de los colores (¿está escaneada en color?), ", end="")
-            print(f"{compases} compases, {len(pagina['dudosos'])} dudosos, {dedos} números de dedo, {arcos} signos de arco" + (f", tresillos sin su «3» en {len(tresillos)} compases" if tresillos else "") + (f", {pintadas} notas con color" if colores else "") + (f", piano en {tramos(pagina['desde'] + i + 1 for i in pagina['piano'])}" if pagina["piano"] else "") + (" (foto pequeña: mejor con más resolución)" if max(im.size) < 1800 else ""))
+            print(f"{compases} compases, {len(pagina['dudosos'])} dudosos, {dedos} números de dedo, {arcos} signos de arco" + (f", tresillos sin su «3» en {len(tresillos)} compases" if tresillos else "") + (f", {pintadas} notas con color" if colores else "") + (f", piano en {tramos(int(pagina['numeros'][i].rstrip('b')) for i in pagina['piano'])}" if pagina["piano"] else "") + (" (foto pequeña: mejor con más resolución)" if max(im.size) < 1800 else ""))
 
         if xmls:
             with contextlib.redirect_stderr(registro):
                 raiz = process_concat(xmls)[0]
+            quitar_ligaduras_sueltas(raiz)
+            numeros_de_libro([raiz])
             raiz.find("work/work-title").text = nombre
             varios = ET.SubElement(raiz.find("identification"), "miscellaneous")
             ET.SubElement(varios, "miscellaneous-field", name=MARCA_PIANO).text = "marcado"
